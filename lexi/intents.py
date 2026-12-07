@@ -31,10 +31,13 @@ _NEXT = re.compile(
     _LEAD + r"(?:next|skip)(?:\s+(?:this\s+|the\s+)?(?:song|track|one))?" + _TRAIL, re.I
 )
 
-# "play/join/tune in to [the] live stream / livestream / radio / station".
+# "play/join/tune in to [the] live stream / livestream / radio / station", or
+# just "[the] live stream". People start talking right after the wake word, so the
+# first word is often cut off: "join the live stream" arrives as "on the live
+# stream" (twice on the Pi). The verb is optional and those leftovers are allowed.
 # Must be tested BEFORE _PLAY, or "play the live stream" is read as a track title.
 _LIVESTREAM = re.compile(
-    _LEAD + r"(?:play|put on|start|join|tune in ?to)\s+(?:the\s+)?"
+    _LEAD + r"(?:(?:play|put on|start|join|tune in ?to|on|in|to)\s+)?(?:the\s+)?"
     r"(?:live\s*stream|radio|station)" + _TRAIL,
     re.I,
 )

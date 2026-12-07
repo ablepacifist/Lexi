@@ -114,6 +114,11 @@ class EngineConfig:
     wake_enabled: bool = True
     wake_model: str = "hey_jarvis"   # openWakeWord model name / path
     wake_threshold: float = 0.5
+    # Frames (80 ms each) in a row that must score >= wake_threshold before Lexi
+    # wakes. 1 = the old behaviour (any single frame); 2-3 stops TV and room
+    # chatter from waking it. Each wake logs its peak score, and each run that
+    # was too short logs "Wake word ignored", so this can be tuned from the log.
+    wake_frames: int = 2
     vad_aggressiveness: int = 2      # webrtcvad 0..3
     sample_rate: int = 16000
     models_dir: str = "./models"

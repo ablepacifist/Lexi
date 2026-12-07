@@ -40,6 +40,7 @@ tts_voice = "en_US-lessac-medium"
 wake_enabled = true
 wake_model = "hey_jarvis"   # openWakeWord model (swap for a custom "Hey Obrenna")
 wake_threshold = 0.5
+wake_frames = 2             # 80 ms frames in a row over the threshold before waking; 1 = any single frame
 vad_aggressiveness = 2      # 0..3
 sample_rate = 16000
 models_dir = "./models"

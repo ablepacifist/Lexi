@@ -356,7 +356,12 @@ class VoicePipeline:
                         break
             # Stream closed here → the mic is free for run_voice_turn's capture.
             if detected:
-                logger.info("Wake word detected.")
+                gate = getattr(wake, "gate", None)
+                if gate is not None:
+                    logger.info("Wake word detected: score %.2f over %d frames.",
+                                gate.last_peak, gate.last_frames)
+                else:
+                    logger.info("Wake word detected.")
                 # The always-on loop must outlive any single turn. run_voice_turn
                 # already handles a missing brain; this catches anything else
                 # (audio glitch, network blip) so Lexi keeps listening.
