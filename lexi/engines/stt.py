@@ -7,6 +7,7 @@ alison during brain-side dev) still works.
 from __future__ import annotations
 
 import logging
+import threading
 
 from ..config import EngineConfig
 
@@ -17,8 +18,13 @@ class WhisperStt:
     def __init__(self, cfg: EngineConfig):
         self._cfg = cfg
         self._model = None
+        self._loading = threading.Lock()  # requests run on several threads; load the model once
 
     def _ensure(self):
+        with self._loading:
+            self._load_model()
+
+    def _load_model(self):
         if self._model is not None:
             return
         try:
@@ -37,7 +43,10 @@ class WhisperStt:
             download_root=self._cfg.models_dir,
         )
 
-    def transcribe(self, pcm: bytes, sample_rate: int) -> str:  # pragma: no cover - model dependent
+    def transcribe(
+        self, pcm: bytes, sample_rate: int, vocabulary: str = ""
+    ) -> str:  # pragma: no cover - model dependent
+        """``vocabulary``: names and words to expect, so "Blackmoor" does not become "Blackmore"."""
         self._ensure()
         import numpy as np  # noqa: PLC0415
         # faster-whisper wants float32 in [-1, 1].
@@ -50,6 +59,7 @@ class WhisperStt:
             # filler ("Hi there…", "I will let you know"). vad_filter drops it.
             vad_filter=True,
             condition_on_previous_text=False,
+            hotwords=vocabulary or None,
         )
         return "".join(seg.text for seg in segments).strip()
 

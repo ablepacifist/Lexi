@@ -23,8 +23,10 @@ import io
 import logging
 import time
 import wave
+from dataclasses import replace
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import LexiConfig, bind_defaults, load_config
@@ -65,6 +67,9 @@ class _SttState:
 
         self.cfg: LexiConfig = load_config()
         self.stt = WhisperStt(self.cfg.engines)
+        # Long recordings get their own, more accurate model. Being separate also means a voice command is transcribed
+        # right away instead of waiting behind half a minute of recording.
+        self.recording_stt = WhisperStt(replace(self.cfg.engines, stt_model=self.cfg.engines.recording_stt_model))
         self.token = self.cfg.tool_token()
 
 
@@ -219,9 +224,14 @@ def create_stt_app(state: _SttState | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.post("/stt", dependencies=[Depends(require_token)])
-    async def stt(request: Request, sample_rate: int = 16000) -> dict:
+    async def stt(request: Request, sample_rate: int = 16000, profile: str = "command", vocabulary: str = "") -> dict:
         """Transcribe raw int16 mono PCM. Raw PCM (not an encoded clip) keeps the
-        host on faster-whisper's numpy path — no PyAV needed."""
+        host on faster-whisper's numpy path — no PyAV needed.
+
+        ``profile=recording`` uses the more accurate model for long recordings, and ``vocabulary`` lists names it
+        should know how to spell."""
+        if profile not in ("command", "recording"):
+            raise HTTPException(400, "profile must be command or recording")
         pcm = await _read_body_capped(request)
         if not pcm:
             raise HTTPException(400, "empty audio upload")
@@ -229,7 +239,11 @@ def create_stt_app(state: _SttState | None = None) -> FastAPI:
             raise HTTPException(413, f"clip larger than {MAX_CLIP_BYTES} bytes")
         t0 = time.perf_counter()
         try:
-            transcript = st.stt.transcribe(pcm, sample_rate)
+            # Off the event loop, so one long transcription does not hold up every other request
+            if profile == "recording":
+                transcript = await run_in_threadpool(st.recording_stt.transcribe, pcm, sample_rate, vocabulary)
+            else:
+                transcript = await run_in_threadpool(st.stt.transcribe, pcm, sample_rate)
         except Exception as exc:
             logger.warning("transcribe failed: %s", exc)
             raise HTTPException(500, f"could not transcribe: {exc}") from exc

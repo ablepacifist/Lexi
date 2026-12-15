@@ -125,3 +125,25 @@ def test_a_garbage_content_length_is_a_400(stt_client):
 def test_an_empty_body_is_still_a_400(stt_client, turn_client):
     assert _stt(stt_client, AUTH, body=b"").status_code == 400
     assert _turn(turn_client, AUTH, body=b"").status_code == 400
+
+
+# ── long recordings use their own model ──────────────────────────────────────
+
+class _FakeRecordingStt:
+    def transcribe(self, pcm: bytes, sample_rate: int, vocabulary: str) -> str:
+        return f"recording model, expecting {vocabulary}"
+
+
+def test_the_recording_profile_uses_the_recording_model_and_the_vocabulary():
+    state = _FakeSttState()
+    state.recording_stt = _FakeRecordingStt()
+    client = TestClient(create_stt_app(state))
+
+    def transcribe(**params):
+        return client.post("/stt", params=params, content=b"\x01\x00" * 100,
+                           headers={**AUTH, "Content-Type": "application/octet-stream"})
+
+    assert transcribe(profile="recording", vocabulary="Strahd & Co").json()["transcript"] \
+        == "recording model, expecting Strahd & Co"
+    assert transcribe().json()["transcript"] == "hello"
+    assert transcribe(profile="other").status_code == 400

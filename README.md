@@ -142,6 +142,23 @@ loginctl enable-linger "$USER"   # so it keeps running after you log out / on bo
 (`_claim_single_instance`, via a pidfile) — if an orphaned `--voice` process is
 still holding the device, starting a new one kills it first.
 
+## Long recordings (D&D sessions)
+
+"Hey jarvis, start the session" records everything the microphone hears until "hey jarvis, end the session". "Pause the
+session" and "resume the session" work too, and so do lights, music and questions while it records. The code is in
+`lexi/recording/`:
+
+1. **Recorder**: cuts the audio into segments of about 30 seconds, at a pause in the talking, and saves them in
+   `recordings/`.
+2. **Uploader**: sends each segment to the `--stt` service, saves the text in Lexicon and then deletes the audio. While
+   either of those is down the segments wait on disk. A restart of Lexi continues the recording.
+3. **Summarizer**: asks the brain for a summary of finished recordings, part by part because hours of talking do not fit
+   in the model at once. While the brain is off, the recording waits in Lexicon.
+
+A recording ends by itself after an hour without speech, after 12 hours, or when the disk is nearly full. All limits are
+in the `[recording]` section of the config. It needs `stt_remote_url` and the tool token; the Pi never transcribes a
+recording itself. The kinds of recording, and what their summaries contain, are in `recording_types.py`.
+
 ## Music & media (Lexicon library)
 
 Spoken music commands ("play X", "stop", "skip", "shuffle my music", "play the

@@ -21,7 +21,9 @@ from .obrenna_client import BrainAuthError, BrainUnreachable, ObrennaClient
 from .pipeline import VoicePipeline
 
 
-def _build(speak: bool, *, need_engines: bool | None = None) -> tuple[VoicePipeline, LexiConfig]:
+def _build(
+    speak: bool, *, need_engines: bool | None = None, listens_to_mic: bool = False
+) -> tuple[VoicePipeline, LexiConfig]:
     """Build the pipeline and hand back the config that produced it.
 
     ``need_engines`` defaults to ``speak``: engines (and their heavy deps) are
@@ -49,6 +51,7 @@ def _build(speak: bool, *, need_engines: bool | None = None) -> tuple[VoicePipel
 
     engines = None
     lights = None
+    recorder = None
     if need_engines if need_engines is not None else speak:
         from .engines.registry import build_engines
         engines = build_engines(cfg.engines)
@@ -57,8 +60,11 @@ def _build(speak: bool, *, need_engines: bool | None = None) -> tuple[VoicePipel
         # raises — when unconfigured, so it cannot stop Lexi starting.
         from .lights import build_light_router
         lights = build_light_router(cfg, warm_up=True)  # find the bulbs now, not on the first command
+        if listens_to_mic:
+            from .recording import build_recorder
+            recorder = build_recorder(cfg, engines.vad)
     return VoicePipeline(cfg, client, identity, engines=engines, media=media,
-                         history=history, lights=lights), cfg
+                         history=history, lights=lights, recorder=recorder), cfg
 
 
 def _one(pipeline: VoicePipeline, text: str, speak: bool) -> None:
@@ -152,10 +158,12 @@ def main(argv: list[str] | None = None) -> int:
 
     speak = not args.no_speak
     # Voice mode needs the mic and STT even when it is not speaking back.
-    pipeline, cfg = _build(speak=speak, need_engines=speak or args.voice)
+    if args.voice:  # pragma: no cover - hardware
+        # Before anything is built: a stale instance must let go of the mic and of the recordings on disk first
+        _claim_single_instance()
+    pipeline, cfg = _build(speak=speak, need_engines=speak or args.voice, listens_to_mic=args.voice)
 
     if args.voice:  # pragma: no cover - hardware
-        _claim_single_instance()  # kill any orphaned --voice holding the mic
         # Wake-gated when a wake word is configured, which is the normal case:
         # listen_loop waits for the wake word and only then records a turn.
         # Without this, --voice recorded and transcribed continuously — the

@@ -104,6 +104,9 @@ class EngineConfig:
     stt_device: str = "cpu"          # cpu | cuda
     stt_compute_type: str = "int8"
     stt_language: str | None = None  # None = autodetect
+    # The --stt service uses this model for long recordings. Nobody waits for those, so it is the slower, more accurate
+    # one: measured on aragorn, small.en takes 9 s for a 30 s clip against 3 s for base.en.
+    recording_stt_model: str = "small.en"
     # Offload STT to a remote lexi-stt service (e.g. aragon: "http://192.168.1.4:8765").
     # Set from $LEXI_STT_REMOTE_URL when present (used on the Pi). Empty =
     # transcribe locally with faster-whisper (default). When set, the Pi POSTs
@@ -174,12 +177,31 @@ class LightsConfig:
 
 
 @dataclass
+class RecordingConfig:
+    """Long recordings such as D&D sessions (``lexi/recording/``)."""
+    enabled: bool = True
+    folder: str = "./recordings"             # audio waiting to be transcribed; git-ignored
+    min_segment_s: float = 25.0              # cut at the first pause after this...
+    max_segment_s: float = 40.0              # ...or here if nobody pauses
+    end_after_silence_minutes: float = 60.0  # everybody left without ending it
+    max_hours: float = 12.0
+    min_free_disk_gb: float = 2.0
+    # The brain's model for summaries. Blank = the [brain] orchestrator, which is a small, fast one meant for talking.
+    summary_model: str = ""
+    # How much transcript the brain reads at once. 3000 words are about 4000 tokens.
+    summary_words_per_part: int = 3000
+    summary_request_timeout_s: float = 600.0
+    summary_check_interval_s: float = 300.0
+
+
+@dataclass
 class LexiConfig:
     brain: BrainConfig = field(default_factory=BrainConfig)
     identity: IdentityConfig = field(default_factory=IdentityConfig)
     engines: EngineConfig = field(default_factory=EngineConfig)
     history: HistoryConfig = field(default_factory=HistoryConfig)
     lights: LightsConfig = field(default_factory=LightsConfig)
+    recording: RecordingConfig = field(default_factory=RecordingConfig)
     # Where the gateway shared-secret comes from (env wins over file).
     agent_token_env: str = "OBRENNA_AGENT_TOKEN"
     agent_token_file: str = "./.agent_token"
@@ -361,6 +383,7 @@ def load_config(path: str | os.PathLike | None = None) -> LexiConfig:
         engines=EngineConfig(**_section(data, "engines")),
         history=HistoryConfig(**_section(data, "history")),
         lights=LightsConfig(**_section(data, "lights")),
+        recording=RecordingConfig(**_section(data, "recording")),
     )
     top = {k: v for k, v in data.items()
            if k in ("agent_token_env", "agent_token_file",

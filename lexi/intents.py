@@ -58,6 +58,30 @@ _PLAY = re.compile(
 _ALL_MUSIC = {"my music", "everything", "all", "music", "all music", "my library", "all my music"}
 
 
+# Long recordings. Whisper writes "D&D" in many ways, and "end the session" often arrives as "and the session".
+_DND = r"(?:d\s*(?:&|and|n)\s*d|dungeons\s*(?:&|and)\s*dragons)"
+_RECORDING_SUBJECT = (
+    rf"(?:(?:the|a|an|our|my|this)\s+)?(?:new\s+)?"
+    rf"(?:{_DND}\s+(?:session|game|recording)|{_DND}|session|recording)"
+)
+_RECORDING_START = re.compile(
+    _LEAD + rf"(?:(?:start|begin)(?:\s+(?:to\s+)?record(?:ing)?)?|record)\s+{_RECORDING_SUBJECT}" + _TRAIL, re.I)
+_RECORDING_PAUSE = re.compile(_LEAD + rf"pause\s+{_RECORDING_SUBJECT}" + _TRAIL, re.I)
+_RECORDING_RESUME = re.compile(
+    _LEAD + rf"(?:resume|continue|unpause|restart)\s+{_RECORDING_SUBJECT}" + _TRAIL, re.I)
+_RECORDING_END = re.compile(
+    _LEAD + rf"(?:(?:end|stop|finish)(?:\s+recording)?|and|in)\s+{_RECORDING_SUBJECT}" + _TRAIL, re.I)
+
+
+def match_recording_intent(text: str) -> str | None:
+    """"start", "pause", "resume" or "end" when this is about a long recording, else None."""
+    for action, pattern in (("start", _RECORDING_START), ("pause", _RECORDING_PAUSE),
+                            ("resume", _RECORDING_RESUME), ("end", _RECORDING_END)):
+        if pattern.match(text):
+            return action
+    return None
+
+
 def match_media_intent(text: str) -> dict | None:
     if _STOP.match(text):
         return {"action": "stop"}

@@ -44,6 +44,15 @@ wake_frames = 2             # 80 ms frames in a row over the threshold before wa
 vad_aggressiveness = 2      # 0..3
 sample_rate = 16000
 models_dir = "./models"
+recording_stt_model = "small.en"  # what the --stt service uses for long recordings
+
+[recording]
+# "hey jarvis, start the session" ... "hey jarvis, end the session"
+enabled = true
+end_after_silence_minutes = 60.0
+max_hours = 12.0
+min_free_disk_gb = 2.0
+# summary_model = ""        # the brain's model for summaries; blank = [brain] orchestrator
 
 # agent_token_env = "OBRENNA_AGENT_TOKEN"
 # agent_token_file = "./.agent_token"
