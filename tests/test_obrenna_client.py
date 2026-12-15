@@ -5,153 +5,182 @@ import pytest
 
 from lexi import obrenna_client as oc
 from lexi.config import BrainConfig
-from lexi.obrenna_client import BrainUnreachable, ObrennaClient
+from lexi.obrenna_client import BrainAuthError, BrainUnreachable, ObrennaClient
 
-SSE = (
-    "event: agent_event\n"
-    'data: {"channel":"agent_event","chat_id":"c1","message_id":"m1","type":"token","payload":{"text":"Hello"}}\n'
-    "\n"
-    "event: agent_event\n"
-    'data: {"channel":"agent_event","chat_id":"c1","message_id":"m1","type":"token","payload":{"text":" world"}}\n'
-    "\n"
-    "event: response\n"
-    'data: {"chat_id":"c1","message":{"id":"m1","role":"assistant","text":"Hello world","artifacts":[],"files":[],"tool_events":[],"created_at":"t"},"memory_events":[]}\n'
-    "\n"
-)
+TURN = {"id": "t1", "chat_id": "c1", "status": "queued"}
 
 
-def _install(monkeypatch, handler):
-    """Route the client's internal httpx.Client through a MockTransport."""
-    transport = httpx.MockTransport(handler)
-    real_client = httpx.Client
+def sse(sequence, event_type, payload=None):
+    data = {"schema_version": "obrenna.turn-event/v1", "sequence": sequence, "turn_id": "t1",
+            "type": event_type, "payload": payload or {}}
+    return f"id: {sequence}\nevent: {event_type}\ndata: {json.dumps(data)}\n\n"
 
-    def factory(*args, **kwargs):
-        kwargs["transport"] = transport
-        return real_client(*args, **kwargs)
 
-    monkeypatch.setattr(oc.httpx, "Client", factory)
+THINKING = 'event: agent.thinking_delta\ndata: {"ephemeral": true, "payload": {"text": "hmm"}}\n\n'
+ANSWER = [
+    sse(0, "turn.started"),
+    ": keepalive\n\n",
+    THINKING,
+    sse(1, "agent.token", {"text": "Hello"}),
+    sse(2, "agent.token", {"text": " world"}),
+    sse(3, "agent.done", {"final_text": "Hello world"}),
+    sse(4, "turn.completed"),
+]
+
+
+class FakeBrain:
+    """Answers POST /api/turns with ``turn_response`` and each connection to the events with the next of ``streams``."""
+
+    def __init__(self, monkeypatch, *streams, turn_response=None, down_hosts=(), down_status=None):
+        self.streams = list(streams)
+        self.turn_response = turn_response or (lambda: httpx.Response(202, json=TURN))
+        self.down_hosts = down_hosts
+        self.down_status = down_status
+        self.requests = []
+        transport = httpx.MockTransport(self.handle)
+        real_client = httpx.Client
+        monkeypatch.setattr(oc.httpx, "Client", lambda **options: real_client(transport=transport, **options))
+        monkeypatch.setattr(oc.time, "sleep", lambda seconds: None)
+
+    def handle(self, request):
+        self.requests.append(request)
+        if request.url.host in self.down_hosts:
+            if self.down_status:
+                return httpx.Response(self.down_status, text="")
+            raise httpx.ConnectError("refused", request=request)
+        if request.method == "POST":
+            return self.turn_response()
+        stream = self.streams.pop(0)
+        if isinstance(stream, Exception):
+            raise stream
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content="".join(stream))
+
+    @property
+    def hosts(self):
+        return [request.url.host for request in self.requests]
+
+    @property
+    def event_requests(self):
+        return [request for request in self.requests if request.method == "GET"]
+
+
+def make_client(**options):
+    config = BrainConfig(**{"lan_base_url": "http://lan:9080", "tunnel_base_url": "https://tunnel",
+                            "project_id": "p1", **options})
+    return ObrennaClient(config, agent_token="s" * 40)
 
 
 def test_streams_tokens_and_returns_final_text(monkeypatch):
-    seen = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        seen["url"] = str(request.url)
-        seen["token"] = request.headers.get("x-obrenna-agent-token")
-        seen["body"] = json.loads(request.content)
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=SSE)
-
-    _install(monkeypatch, handler)
-
-    cfg = BrainConfig(lan_base_url="http://lan:9080", tunnel_base_url="https://tunnel")
-    client = ObrennaClient(cfg, agent_token="s" * 40)
-
+    brain = FakeBrain(monkeypatch, ANSWER)
     tokens = []
-    result = client.stream_turn(
-        "hi", account_id="userA", chat_id=None, on_token=tokens.append
-    )
-
+    result = make_client().stream_turn("hi", on_token=tokens.append)
     assert tokens == ["Hello", " world"]
-    assert result.text == "Hello world"
-    assert result.chat_id == "c1"
-    # auth header + per-user account + per-request orchestrator all sent
-    assert seen["token"] == "s" * 40
-    assert seen["url"].endswith("/api/chat/stream")
-    assert seen["body"]["account_id"] == "userA"
-    assert seen["body"]["orchestrator"] == cfg.orchestrator
+    assert (result.text, result.chat_id) == ("Hello world", "c1")
+
+    create, events = brain.requests
+    assert str(create.url) == "https://tunnel/api/turns"
+    assert events.url.path == "/api/turns/t1/events"
+    assert all(request.headers["x-obrenna-agent-token"] == "s" * 40 for request in brain.requests)
 
 
-def test_tunnel_failure_falls_over_to_lan(monkeypatch):
-    hits = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        hits.append(request.url.host)
-        if request.url.host == "tunnel":
-            raise httpx.ConnectError("refused", request=request)
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=SSE)
-
-    _install(monkeypatch, handler)
-
-    cfg = BrainConfig(lan_base_url="http://lan:9080", tunnel_base_url="https://tunnel")
-    client = ObrennaClient(cfg, agent_token="s" * 40)
-    result = client.stream_turn("hi", account_id="userA")
-
-    assert hits == ["tunnel", "lan"]  # tried tunnel first, then LAN
-    assert result.text == "Hello world"
+def test_a_request_has_only_fields_obrenna_accepts(monkeypatch):
+    # Obrenna answers 422 to any other field
+    brain = FakeBrain(monkeypatch, ANSWER, ANSWER)
+    client = make_client(orchestrator="some-model")
+    client.stream_turn("hi")
+    client.stream_turn("and then?", chat_id="c1")
+    first, second = [json.loads(request.content) for request in brain.requests if request.method == "POST"]
+    first_id, second_id = first.pop("client_request_id"), second.pop("client_request_id")
+    assert first == {"message": "hi", "project_id": "p1", "model_id": "some-model",
+                     "thinking_enabled": False, "web_search": False}
+    assert second == {"message": "and then?", "chat_id": "c1", "model_id": "some-model",
+                      "thinking_enabled": False, "web_search": False}
+    assert first_id != second_id and 8 <= len(first_id) <= 128
 
 
-def test_all_bases_down_raises(monkeypatch):
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused", request=request)
+def test_without_a_project_nothing_is_sent(monkeypatch):
+    brain = FakeBrain(monkeypatch)
+    with pytest.raises(BrainUnreachable, match="project"):
+        make_client(project_id="").stream_turn("hi")
+    assert brain.requests == []
 
-    _install(monkeypatch, handler)
 
-    cfg = BrainConfig(lan_base_url="http://lan:9080", tunnel_base_url="https://tunnel")
-    client = ObrennaClient(cfg, agent_token="s" * 40)
+@pytest.mark.parametrize("down_status", [None, 530])
+def test_tunnel_failure_falls_over_to_lan_with_the_same_request_id(monkeypatch, down_status):
+    """Cloudflare answers 530 when the tunnel has no origin behind it: the gateway is up, so it is an HTTP status and
+    not a connection error. Observed for real with alison powered off."""
+    brain = FakeBrain(monkeypatch, ANSWER, down_hosts=["tunnel"], down_status=down_status)
+    assert make_client().stream_turn("hi").text == "Hello world"
+    assert brain.hosts == ["tunnel", "lan", "lan"]  # the answer is read where the turn was made
+    request_ids = {json.loads(request.content)["client_request_id"] for request in brain.requests[:2]}
+    assert len(request_ids) == 1
+
+
+@pytest.mark.parametrize("status", [None, 502, 503, 504, 522, 530])
+def test_every_base_down_raises_brain_unreachable(monkeypatch, status):
+    """This is the signal the offline fallback keys on, so the exception type is load-bearing."""
+    FakeBrain(monkeypatch, down_hosts=["tunnel", "lan"], down_status=status)
     with pytest.raises(BrainUnreachable):
-        client.stream_turn("hi", account_id="userA")
+        make_client().stream_turn("hi")
 
 
-def test_tunnel_530_falls_over_to_lan(monkeypatch):
-    """Cloudflare answers 530 when the tunnel has no origin behind it.
-
-    Observed for real with alison powered off. The gateway is up, so this is an
-    HTTP *status*, not a connection error — before this was handled it escaped
-    as a raw HTTPStatusError, skipping the LAN base entirely.
-    """
-    hits = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        hits.append(request.url.host)
-        if request.url.host == "tunnel":
-            return httpx.Response(530, text="")
-        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=SSE)
-
-    _install(monkeypatch, handler)
-
-    cfg = BrainConfig(lan_base_url="http://lan:9080", tunnel_base_url="https://tunnel")
-    client = ObrennaClient(cfg, agent_token="s" * 40)
-    result = client.stream_turn("hi", account_id="userA")
-
-    assert hits == ["tunnel", "lan"]
-    assert result.text == "Hello world"
-
-
-@pytest.mark.parametrize("status", [502, 503, 504, 522, 530])
-def test_origin_down_statuses_everywhere_raise_brain_unreachable(monkeypatch, status):
-    """Every base down must surface as BrainUnreachable, not HTTPStatusError.
-
-    This is the signal the offline fallback keys on, so the exception type is
-    load-bearing rather than cosmetic.
-    """
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, text="")
-
-    _install(monkeypatch, handler)
-
-    cfg = BrainConfig(lan_base_url="http://lan:9080", tunnel_base_url="https://tunnel")
-    client = ObrennaClient(cfg, agent_token="s" * 40)
+def test_something_else_answering_is_not_the_brain(monkeypatch):
+    FakeBrain(monkeypatch, turn_response=lambda: httpx.Response(200, text="<html>a web page</html>"))
     with pytest.raises(BrainUnreachable):
-        client.stream_turn("hi", account_id="userA")
+        make_client().stream_turn("hi")
 
 
 def test_real_server_error_is_not_retried(monkeypatch):
-    """A 500 from Obrenna itself is an answer, not an outage.
-
-    Retrying it against the other base would double every genuine failure and
-    hide the real error, so it must propagate as-is.
-    """
-    hits = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        hits.append(request.url.host)
-        return httpx.Response(500, text="boom")
-
-    _install(monkeypatch, handler)
-
-    cfg = BrainConfig(lan_base_url="http://lan:9080", tunnel_base_url="https://tunnel")
-    client = ObrennaClient(cfg, agent_token="s" * 40)
+    """A 500 from Obrenna itself is an answer, not an outage. Retrying it against the other base would double every
+    genuine failure and hide the real error, so it must propagate as-is."""
+    brain = FakeBrain(monkeypatch, turn_response=lambda: httpx.Response(500, text="boom"))
     with pytest.raises(httpx.HTTPStatusError):
-        client.stream_turn("hi", account_id="userA")
+        make_client().stream_turn("hi")
+    assert brain.hosts == ["tunnel"]
 
-    assert hits == ["tunnel"]  # stopped at the first base
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_token_is_an_auth_error(monkeypatch, status):
+    FakeBrain(monkeypatch, turn_response=lambda: httpx.Response(status, text=""))
+    with pytest.raises(BrainAuthError):
+        make_client().stream_turn("hi")
+
+
+def test_a_dropped_connection_continues_without_repeating_anything(monkeypatch):
+    everything_again = ANSWER  # even if the brain ignored the cursor
+    brain = FakeBrain(monkeypatch, ANSWER[:4], httpx.ReadError("reset"), everything_again)
+    tokens = []
+    assert make_client().stream_turn("hi", on_token=tokens.append).text == "Hello world"
+    assert tokens == ["Hello", " world"]
+    assert [request.url.params["after"] for request in brain.event_requests] == ["-1", "1", "1"]
+
+
+def test_a_connection_that_never_comes_back_is_an_outage(monkeypatch):
+    brain = FakeBrain(monkeypatch, ANSWER[:4], *[httpx.ConnectError("off")] * 10)
+    with pytest.raises(BrainUnreachable):
+        make_client().stream_turn("hi")
+    assert len(brain.event_requests) == 1 + 4
+
+
+def test_a_reset_answer_starts_over(monkeypatch):
+    FakeBrain(monkeypatch, [sse(0, "agent.token", {"text": "Wrong"}), sse(1, "agent.answer_reset"),
+                            sse(2, "agent.token", {"text": "Right"}), sse(3, "turn.completed")])
+    assert make_client().stream_turn("hi").text == "Right"
+
+
+@pytest.mark.parametrize("ending, expected", [
+    ([sse(0, "turn.failed", {"code": "x", "detail": "no such model"})], "no such model"),
+    ([sse(0, "agent.error", {"message": "out of memory"}), sse(1, "turn.failed")], "out of memory"),
+    ([sse(0, "turn.cancelled")], "cancelled"),
+])
+def test_a_failed_turn_is_an_error_and_not_an_answer(monkeypatch, ending, expected):
+    FakeBrain(monkeypatch, ending)
+    with pytest.raises(RuntimeError, match=expected) as raised:
+        make_client().stream_turn("hi")
+    assert not isinstance(raised.value, BrainUnreachable)
+
+
+def test_an_error_the_brain_recovered_from_is_not_fatal(monkeypatch):
+    FakeBrain(monkeypatch, [sse(0, "agent.error", {"message": "retrying", "recoverable": True}),
+                            sse(1, "agent.done", {"final_text": "Fine"}), sse(2, "turn.completed")])
+    assert make_client().stream_turn("hi").text == "Fine"

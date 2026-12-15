@@ -48,16 +48,17 @@ def build_recorder(config: "LexiConfig", voice_activity_detector) -> Recorder | 
         storage, RecordingTranscriber(config.engines.stt_remote_url, token, config.engines.sample_rate), lexicon)
     uploader.start()
 
-    brain_config = replace(
-        config.brain,
-        orchestrator=config.recording.summary_model or config.brain.orchestrator,
-        request_timeout_s=config.recording.summary_request_timeout_s,
-    )
-    RecordingSummarizer(
-        lexicon, ObrennaClient(brain_config, config.agent_token()),
-        words_per_part=config.recording.summary_words_per_part,
-        check_interval_s=config.recording.summary_check_interval_s,
-    ).start()
+    # Never falls back to the voice project: that one has a memory, and recordings must stay out of it
+    if config.recording.summary_project_id:
+        brain_config = replace(config.brain, project_id=config.recording.summary_project_id,
+                               orchestrator=config.recording.summary_model)
+        RecordingSummarizer(
+            lexicon, ObrennaClient(brain_config, config.agent_token()),
+            words_per_part=config.recording.summary_words_per_part,
+            check_interval_s=config.recording.summary_check_interval_s,
+        ).start()
+    else:
+        logger.info("Recordings get no summary: [recording] summary_project_id is not set.")
 
     return Recorder(config.recording, storage, voice_activity_detector, config.engines.sample_rate,
                     on_segment_saved=uploader.wake_up)

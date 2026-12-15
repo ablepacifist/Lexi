@@ -86,37 +86,34 @@ class RecordingSummarizer:
         recording_type = RECORDING_TYPES.get(recording["type"])
         if recording_type is None:
             raise SummaryFailed(f"This version of Lexi does not know how to summarize {recording['type']}.")
-        # Its own account, so what happens in a game is never remembered as a fact about the household
-        account_id = f"recording-{recording['id']}"
         vocabulary = recording.get("vocabulary") or ""
 
         texts = [segment["text"] for segment in recording["transcript"]]
-        notes = self._take_notes(texts, "transcript", recording_type, vocabulary, account_id)
+        notes = self._take_notes(texts, "transcript", recording_type, vocabulary)
         while len(notes) > 1 and _count_words(notes) > self._words_per_part * 2:
-            shorter_notes = self._take_notes(notes, "notes", recording_type, vocabulary, account_id)
+            shorter_notes = self._take_notes(notes, "notes", recording_type, vocabulary)
             if len(shorter_notes) >= len(notes):
                 break  # not getting any shorter: let the model try with what there is
             notes = shorter_notes
 
         prompt = _summary_prompt(recording_type, vocabulary, notes)
         for _ in range(_ATTEMPTS_PER_SUMMARY):
-            summary = self._ask_brain(prompt, account_id)
+            summary = self._ask_brain(prompt)
             missing_headings = _missing_headings(summary, recording_type)
             if not missing_headings:
                 return summary
         raise SummaryFailed(f"The brain left out: {', '.join(missing_headings)}.")
 
-    def _take_notes(self, texts: list[str], source: str, recording_type: RecordingType, vocabulary: str,
-                    account_id: str) -> list[str]:
+    def _take_notes(self, texts: list[str], source: str, recording_type: RecordingType, vocabulary: str) -> list[str]:
         parts = split_into_parts(texts, self._words_per_part)
         return [
-            self._ask_brain(_notes_prompt(recording_type, vocabulary, source, part, number, len(parts)), account_id)
+            self._ask_brain(_notes_prompt(recording_type, vocabulary, source, part, number, len(parts)))
             for number, part in enumerate(parts, start=1)
         ]
 
-    def _ask_brain(self, prompt: str, account_id: str) -> str:
+    def _ask_brain(self, prompt: str) -> str:
         try:
-            result = self._brain.stream_turn(prompt, account_id=account_id)  # no chat_id: every request is a new chat
+            result = self._brain.stream_turn(prompt)  # no chat_id: every request is a new chat
         except (BrainUnreachable, BrainAuthError):
             raise
         except RuntimeError as error:  # the brain's own error event, e.g. a model it does not have

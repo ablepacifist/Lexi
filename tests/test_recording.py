@@ -489,14 +489,12 @@ class FakeBrain:
         self.summaries = list(summaries)
         self.problem = problem
         self.prompts = []
-        self.account_ids = set()
 
-    def stream_turn(self, message, *, account_id, chat_id=None, on_token=None, on_event=None):
+    def stream_turn(self, message, *, chat_id=None, on_token=None, on_event=None):
         assert chat_id is None, "every request must be a new chat"
         if self.problem:
             raise self.problem
         self.prompts.append(message)
-        self.account_ids.add(account_id)
         is_final_request = "BEGIN NOTES" in message
         return SimpleNamespace(text=self.summaries.pop(0) if is_final_request else "short notes", chat_id="x")
 
@@ -527,7 +525,6 @@ def test_the_brain_reads_every_part_and_the_summary_is_saved(lexicon):
     assert len(brain.prompts) == 4  # three parts of notes, one summary
     assert all(f"word{number}" in "".join(brain.prompts[:3]) for number in range(6))
     assert all("Blackmoor" in prompt for prompt in brain.prompts)
-    assert brain.account_ids == {"recording-7"}
 
 
 def test_nothing_waiting_means_nothing_to_do(lexicon):
@@ -640,6 +637,21 @@ def test_paused_music_never_mutes_the_announcement(monkeypatch, recorder, audio_
     say = make_pipeline(monkeypatch, recorder, media=media, audio_shared=audio_shared)
     assert len(say("start the session")) == 1
     assert media.events == expected_events
+
+
+@pytest.mark.parametrize("summary_project_id", ["", "project-without-memory"])
+def test_summaries_only_ever_use_their_own_project(tmp_path, monkeypatch, summary_project_id):
+    monkeypatch.setenv("LEXI_TOOL_TOKEN", "secret")
+    monkeypatch.setattr(RecordingUploader, "start", lambda self: None)
+    started = []
+    monkeypatch.setattr(RecordingSummarizer, "start", lambda self: started.append(self))
+    config = LexiConfig()
+    config.recording.folder = str(tmp_path / "recordings")
+    config.recording.summary_project_id = summary_project_id
+    config.engines.stt_remote_url = "http://stt"
+    config.brain.project_id = "voice-project-with-memory"
+    assert build_recorder(config, FakeVoiceActivityDetector()) is not None
+    assert [summarizer._brain._cfg.project_id for summarizer in started] == ([summary_project_id] if summary_project_id else [])
 
 
 def test_recording_stays_off_without_a_speech_to_text_service(tmp_path, monkeypatch):

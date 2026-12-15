@@ -63,9 +63,12 @@ class BrainConfig:
     # ALISON_LAN_IP/BRAIN_LAN_PORT set) — never an invented LAN address.
     lan_base_url: str = ""
     tunnel_base_url: str = "https://llm.alex-dyakin.com"
-    # Per-request orchestrator slug — a small/fast model for voice. Sent as
-    # ChatRequest.orchestrator so text chat can keep its bigger model.
+    # The Obrenna project voice chats belong to. Every new chat needs one; blank = the brain cannot be used.
+    project_id: str = ""
+    # A small/fast model for voice, so text chat can keep its bigger one. Sent with every turn as model_id, and must
+    # be the exact name of an installed model: Obrenna never picks another one instead.
     orchestrator: str = "qwen3.5-4b-claude-opus-reasoning-distilled-v2"
+    # No longer sent. Still accepted, because existing config.toml files have it.
     workers_enabled: bool = False
     request_timeout_s: float = 120.0
     connect_timeout_s: float = 3.0
@@ -186,11 +189,12 @@ class RecordingConfig:
     end_after_silence_minutes: float = 60.0  # everybody left without ending it
     max_hours: float = 12.0
     min_free_disk_gb: float = 2.0
-    # The brain's model for summaries. Blank = the [brain] orchestrator, which is a small, fast one meant for talking.
-    summary_model: str = ""
+    # The Obrenna project for summaries. Its memory must be switched off, or the brain remembers what happens in a game
+    # as facts about the household. Blank = no summaries are written; recordings wait in Lexicon.
+    summary_project_id: str = ""
+    summary_model: str = "obrenna-ctx/qwen3-14b-heretic-14b:24576"
     # How much transcript the brain reads at once. 3000 words are about 4000 tokens.
     summary_words_per_part: int = 3000
-    summary_request_timeout_s: float = 600.0
     summary_check_interval_s: float = 300.0
 
 

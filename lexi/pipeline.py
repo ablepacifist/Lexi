@@ -87,7 +87,6 @@ class VoicePipeline:
 
         result = self._client.stream_turn(
             text,
-            account_id=self.session.account_id,
             chat_id=self.session.chat_id,
             on_token=on_token,
             on_event=on_event,
