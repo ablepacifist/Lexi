@@ -40,6 +40,13 @@ class PiperTts:
             return Path(v)
         return Path(self._cfg.models_dir) / "piper" / f"{v}.onnx"
 
+    def warm_up(self) -> None:
+        """Load the voice now. It takes over 5 seconds on the Pi, which would otherwise delay the first answer."""
+        try:
+            self._ensure()
+        except Exception:  # noqa: BLE001 - listening must still work without a voice
+            logger.exception("Could not load the voice")
+
     @property
     def sample_rate(self) -> int:
         return self._sample_rate
