@@ -63,6 +63,26 @@ class WhisperStt:
         )
         return "".join(seg.text for seg in segments).strip()
 
+    def transcribe_wake_word(
+        self, pcm: bytes, wake_word: str
+    ) -> str:  # pragma: no cover - model dependent
+        """What was said in about a second of sound that may be ``wake_word``.
+
+        Naming the wake word matters when somebody else is talking too: "hey jarvis" was then recognised 79 times out
+        of 79 instead of 67, and 130 clips of other speech still did not turn into it. One short attempt, because
+        Whisper otherwise retries unclear sound for up to 15 seconds."""
+        self._ensure()
+        import numpy as np  # noqa: PLC0415
+        segments, _info = self._model.transcribe(
+            np.frombuffer(pcm, dtype=np.int16).astype("float32") / 32768.0,
+            language=self._cfg.stt_language,
+            condition_on_previous_text=False,
+            hotwords=wake_word,
+            temperature=0.0,
+            max_new_tokens=24,
+        )
+        return "".join(seg.text for seg in segments).strip()
+
     def transcribe_encoded(self, data: bytes) -> str:  # pragma: no cover - model dependent
         """Transcribe a compressed clip (WebM/Opus, MP4/AAC, WAV, …).
 

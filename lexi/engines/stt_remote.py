@@ -37,15 +37,7 @@ class RemoteStt:
 
     def transcribe(self, pcm: bytes, sample_rate: int) -> str:
         try:
-            resp = httpx.post(
-                f"{self._url}/stt",
-                params={"sample_rate": sample_rate},
-                content=pcm,
-                headers=self._headers(),
-                timeout=15.0,
-            )
-            resp.raise_for_status()
-            transcript = (resp.json().get("transcript") or "").strip()
+            transcript = self.transcribe_remotely(pcm, sample_rate, timeout=15.0)
         except Exception as exc:  # network / timeout / bad status / bad json
             if self._cfg.stt_remote_fallback_local:
                 if not self._in_fallback:
@@ -60,6 +52,18 @@ class RemoteStt:
             logger.info("remote STT %s recovered", self._url)
             self._in_fallback = False
         return transcript
+
+    def transcribe_remotely(self, pcm: bytes, sample_rate: int, timeout: float, **options: str) -> str:
+        """Without the local fallback: raises when the service can't answer. ``options`` are more ``/stt`` parameters."""
+        resp = httpx.post(
+            f"{self._url}/stt",
+            params={"sample_rate": sample_rate, **options},
+            content=pcm,
+            headers=self._headers(),
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        return (resp.json().get("transcript") or "").strip()
 
     def _local_transcribe(self, pcm: bytes, sample_rate: int) -> str:
         if self._local is None:
