@@ -91,9 +91,15 @@ def test_a_request_has_only_fields_obrenna_accepts(monkeypatch):
     client.stream_turn("and then?", chat_id="c1")
     first, second = [json.loads(request.content) for request in brain.requests if request.method == "POST"]
     first_id, second_id = first.pop("client_request_id"), second.pop("client_request_id")
-    assert first == {"message": "hi", "project_id": "p1", "thinking_enabled": False, "web_search": False}
-    assert second == {"message": "and then?", "chat_id": "c1", "thinking_enabled": False, "web_search": False}
+    assert first == {"message": "hi", "project_id": "p1", "thinking_enabled": False, "web_search": True}
+    assert second == {"message": "and then?", "chat_id": "c1", "thinking_enabled": False, "web_search": True}
     assert first_id != second_id and 8 <= len(first_id) <= 128
+
+
+def test_web_search_can_be_switched_off(monkeypatch):
+    brain = FakeBrain(monkeypatch, ANSWER)
+    make_client(web_search=False).stream_turn("hi")
+    assert json.loads(brain.requests[0].content)["web_search"] is False
 
 
 def test_without_a_project_nothing_is_sent(monkeypatch):

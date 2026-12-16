@@ -69,6 +69,8 @@ class BrainConfig:
     # config.toml files have them.
     orchestrator: str = ""
     workers_enabled: bool = False
+    # Lets the brain look things up online. Its search queries go to outside search services.
+    web_search: bool = True
     request_timeout_s: float = 120.0
     connect_timeout_s: float = 3.0
 
