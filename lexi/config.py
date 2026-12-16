@@ -203,6 +203,13 @@ class RecordingConfig:
 
 
 @dataclass
+class TimersConfig:
+    """Spoken timers (``lexi/timers/``)."""
+    file: str = "./logs/timers.json"   # so a restart doesn't lose them; git-ignored
+    ring_minutes: float = 5.0          # then it gives up, in case nobody is home
+
+
+@dataclass
 class LexiConfig:
     brain: BrainConfig = field(default_factory=BrainConfig)
     identity: IdentityConfig = field(default_factory=IdentityConfig)
@@ -210,6 +217,7 @@ class LexiConfig:
     history: HistoryConfig = field(default_factory=HistoryConfig)
     lights: LightsConfig = field(default_factory=LightsConfig)
     recording: RecordingConfig = field(default_factory=RecordingConfig)
+    timers: TimersConfig = field(default_factory=TimersConfig)
     # Where the gateway shared-secret comes from (env wins over file).
     agent_token_env: str = "OBRENNA_AGENT_TOKEN"
     agent_token_file: str = "./.agent_token"
@@ -392,6 +400,7 @@ def load_config(path: str | os.PathLike | None = None) -> LexiConfig:
         history=HistoryConfig(**_section(data, "history")),
         lights=LightsConfig(**_section(data, "lights")),
         recording=RecordingConfig(**_section(data, "recording")),
+        timers=TimersConfig(**_section(data, "timers")),
     )
     top = {k: v for k, v in data.items()
            if k in ("agent_token_env", "agent_token_file",

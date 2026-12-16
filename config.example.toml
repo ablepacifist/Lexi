@@ -57,3 +57,7 @@ summary_project_id = ""     # an Obrenna project with memory switched off; blank
 
 # agent_token_env = "OBRENNA_AGENT_TOKEN"
 # agent_token_file = "./.agent_token"
+
+[timers]
+file = "./logs/timers.json"   # running timers, so a restart keeps them
+ring_minutes = 5.0            # how long a finished timer rings if nobody stops it

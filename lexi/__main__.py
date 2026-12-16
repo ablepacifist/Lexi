@@ -52,6 +52,7 @@ def _build(
     engines = None
     lights = None
     recorder = None
+    timers = None
     if need_engines if need_engines is not None else speak:
         from .engines.registry import build_engines
         engines = build_engines(cfg.engines)
@@ -63,8 +64,11 @@ def _build(
         if listens_to_mic:
             from .recording import build_recorder
             recorder = build_recorder(cfg, engines.vad)
+            if cfg.engines.wake_enabled:  # timers ring from the wake word loop
+                from .timers import TimerStore
+                timers = TimerStore(cfg.timers.file)
     return VoicePipeline(cfg, client, identity, engines=engines, media=media,
-                         history=history, lights=lights, recorder=recorder), cfg
+                         history=history, lights=lights, recorder=recorder, timers=timers), cfg
 
 
 def _one(pipeline: VoicePipeline, text: str, speak: bool) -> None:

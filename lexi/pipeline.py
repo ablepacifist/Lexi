@@ -26,6 +26,9 @@ from .obrenna_client import BrainAuthError, BrainUnreachable, ObrennaClient
 from .recording import Recorder
 from .recording.recording_types import DND_SESSION
 from .session import State, VoiceSession
+from .timers import TimerRinger, TimerStore
+from .timers.timer_handler import TimerHandler
+from .timers.timer_intents import is_silence_request, match_timer_intent
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +45,8 @@ class VoicePipeline:
         history: ConversationLog | None = None,
         lights: LightRouter | None = None,
         recorder: Recorder | None = None,
+        timers: TimerStore | None = None,
+        ringer: TimerRinger | None = None,
     ):
         self._cfg = cfg
         self._client = client
@@ -52,6 +57,12 @@ class VoicePipeline:
         self._lights = lights
         self._recorder = recorder
         self.session = session or VoiceSession(account_id=identity.account_id())
+        self._timers = TimerHandler(timers) if timers is not None else None
+        # Quiet from the wake word until that turns out to be a false wake: Lexi has to hear what is said
+        self._ringer = ringer or TimerRinger(
+            may_sound=lambda: self.session.state == State.IDLE,
+            max_seconds=cfg.timers.ring_minutes * 60)
+        self._ringer_paused_music = False
 
     def _log(self, transcript: str, kind: str, detail: dict) -> None:
         if self._history is not None:
@@ -139,8 +150,16 @@ class VoicePipeline:
             if transcript.strip():
                 self._recorder.add_spoken_text(transcript)
             transcript = ""
+        was_ringing = not false_wake and self._ringer.is_ringing
+        if was_ringing:
+            # Whoever talks to Lexi has heard the timer, whatever they say. From here on this turn looks after the music.
+            self._ringer.stop()
+            self._ringer_paused_music = False
+            if is_silence_request(transcript):
+                self._log(transcript, "timer", {"action": "silence"})
+                transcript = ""
         if not transcript.strip():
-            if resume_after and self._media is not None:
+            if resume_after and self._media is not None and not self._ringer.is_ringing:
                 self._media.resume()
             self.session.set_state(State.IDLE)
             return ""
@@ -154,6 +173,21 @@ class VoicePipeline:
                 resume_after = False
             reply = self._handle_recording_intent(recording_action, speak=speak)
             self._log(transcript, "recording", {"action": recording_action, "result": reply})
+            if resume_after and self._media is not None:
+                self._media.resume()
+            self.session.set_state(State.IDLE)
+            return reply
+        # Timers, before media: "stop the timer" must not stop the music.
+        timer_intent = match_timer_intent(transcript, self._timers.has_timers) if self._timers is not None else None
+        if timer_intent is not None:
+            reply = self._timers.handle(timer_intent, just_silenced=was_ringing)
+            # As with lights: a paused mpv would mute this on an exclusive audio device
+            if speak and (self._cfg.engines.audio_shared or not resume_after):
+                try:
+                    self.speak_sentence(reply)
+                except Exception as exc:  # noqa: BLE001 - a TTS hiccup must not undo the change
+                    logger.warning("timer confirmation TTS skipped: %s", exc)
+            self._log(transcript, "timer", {"action": timer_intent.action, "result": reply})
             if resume_after and self._media is not None:
                 self._media.resume()
             self.session.set_state(State.IDLE)
@@ -221,6 +255,29 @@ class VoicePipeline:
         if resume_after and self._media is not None:
             self._media.resume()
         return reply
+
+    def _ring_finished_timers(self) -> None:
+        """Called by the listening loop, many times a second."""
+        if self._timers is None:
+            return
+        announcement = self._timers.take_announcement()
+        if announcement:
+            if self._media is not None and self._media.is_playing and not self._media.is_paused:
+                self._media.pause()
+                self._ringer_paused_music = True
+            self._ringer.stop()
+            try:
+                self.speak_sentence(announcement)
+            except Exception as exc:  # noqa: BLE001 - then the chimes alone have to do
+                logger.warning("could not say: %s (%s)", announcement, exc)
+            self._ringer.start()
+            logger.info("Timer is ringing: %s", announcement)
+        elif self._ringer.has_rung_long_enough:
+            logger.info("Nobody stopped the timer; giving up.")
+            self._ringer.stop()
+            if self._ringer_paused_music and self._media is not None:
+                self._media.resume()
+            self._ringer_paused_music = False
 
     def _handle_recording_intent(self, action: str, *, speak: bool) -> str:
         """Start, pause, resume or end the recording and say what happened. Everybody at the table hears it, which is
@@ -427,6 +484,10 @@ class VoicePipeline:
             ) as stream:
                 while True:
                     data, _ = stream.read(frame_len)
+                    try:
+                        self._ring_finished_timers()
+                    except Exception:  # noqa: BLE001 - keep the appliance alive
+                        logger.exception("could not ring the timer")
                     if self._recorder is not None:
                         self._recorder.add_audio_frame(bytes(data))
                         announcement = self._recorder.take_announcement()
@@ -457,6 +518,7 @@ class VoicePipeline:
                     self.run_voice_turn(speak=True, wake_check=wake_check)
                 except Exception:  # noqa: BLE001 - keep the appliance alive
                     logger.exception("voice turn failed; continuing to listen")
+                    self.session.set_state(State.IDLE)  # or a timer would stay quiet
                 if wake is not None:
                     wake.reset()
                 logger.info("Listening for wake word...")

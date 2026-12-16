@@ -159,6 +159,15 @@ A recording ends by itself after an hour without speech, after 12 hours, or when
 in the `[recording]` section of the config. It needs `stt_remote_url` and the tool token; the Pi never transcribes a
 recording itself. The kinds of recording, and what their summaries contain, are in `recording_types.py`.
 
+## Timers
+
+"Set a timer for 10 minutes", "set a pasta timer for 8 minutes", "how long is left on the pasta timer", "cancel the
+timer", "cancel all timers". Several can run at once. Lexi keeps them itself (`lexi/timers/`), so they work while the
+brain is off, and on disk, so a restart does not lose them.
+
+A finished timer says its name and then chimes until somebody says "hey Jarvis, stop", or for `ring_minutes` in the
+`[timers]` section of the config. Music is paused meanwhile. Timers need the wake word, because they ring from its loop.
+
 ## Music & media (Lexicon library)
 
 Spoken music commands ("play X", "stop", "skip", "shuffle my music", "play the
