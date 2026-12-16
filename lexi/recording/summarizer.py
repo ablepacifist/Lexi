@@ -101,6 +101,8 @@ class RecordingSummarizer:
             summary = self._ask_brain(prompt)
             missing_headings = _missing_headings(summary, recording_type)
             if not missing_headings:
+                if _is_empty(summary):
+                    raise SummaryFailed("The brain found nothing to summarize.")
                 return summary
         raise SummaryFailed(f"The brain left out: {', '.join(missing_headings)}.")
 
@@ -112,12 +114,16 @@ class RecordingSummarizer:
         ]
 
     def _ask_brain(self, prompt: str) -> str:
+        event_types: set[str] = set()
         try:
-            result = self._brain.stream_turn(prompt)  # no chat_id: every request is a new chat
+            result = self._brain.stream_turn(  # no chat_id: every request is a new chat
+                prompt, on_event=lambda event: event_types.add(event.get("type")))
         except (BrainUnreachable, BrainAuthError):
             raise
         except RuntimeError as error:  # the brain's own error event, e.g. a model it does not have
             raise SummaryFailed(str(error)) from error
+        if "agent.artifact_ready" in event_types:  # the answer is then only "Created the document ..."
+            raise SummaryFailed("The brain made a document instead of answering.")
         answer = _THINKING.sub("", result.text).strip()
         if not answer:
             raise SummaryFailed("The brain answered with nothing.")
@@ -155,6 +161,12 @@ def _missing_headings(summary: str, recording_type: RecordingType) -> list[str]:
                         for line in summary.splitlines() if line.startswith("## ")}
     return [section.heading for section in recording_type.summary_sections
             if section.heading.lower() not in written_headings]
+
+
+def _is_empty(summary: str) -> bool:
+    content = [line.strip().lstrip("- ").rstrip(".").lower()
+               for line in summary.splitlines() if line.strip() and not line.startswith("#")]
+    return all(line == "nothing noted" for line in content)
 
 
 def _vocabulary_line(vocabulary: str) -> str:
