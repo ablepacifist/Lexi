@@ -8,8 +8,8 @@ left off instead of losing the answer.
 Authenticates to the Obrenna gateway with the same headless shared secret the codebase-agent uses
 (``X-Obrenna-Agent-Token``). Tries the tunnel first and fails over to the LAN.
 
-Obrenna refuses fields it does not know. It has no idea which person is speaking; what it remembers is decided by the
-project a chat belongs to, and a project can have its memory switched off.
+Obrenna refuses fields it does not know. It has no idea which person is speaking. The project a chat belongs to decides
+which model answers, and whether anything is remembered.
 """
 from __future__ import annotations
 
@@ -84,7 +84,6 @@ class ObrennaClient:
             raise BrainUnreachable("No Obrenna project is configured, so no chat can be started")
         request = {
             "message": message,
-            "model_id": self._cfg.orchestrator,
             "thinking_enabled": False,
             "web_search": False,
             # One id for all attempts: Obrenna then runs the turn once, even when the first answer got lost

@@ -8,8 +8,7 @@
 # — PUBLIC_BRAIN_URL / ALISON_LAN_IP+BRAIN_LAN_PORT in the root .env, or
 # Lexi/.env for a standalone checkout — not from this file. See
 # Lexi/.env.example.
-project_id = ""              # the Obrenna project for voice chats; required
-orchestrator = "qwen3.5-4b-claude-opus-reasoning-distilled-v2"   # exact model name
+project_id = ""              # the Obrenna project for voice chats; required. Its settings decide the model
 request_timeout_s = 120.0
 connect_timeout_s = 3.0
 
@@ -53,7 +52,6 @@ end_after_silence_minutes = 60.0
 max_hours = 12.0
 min_free_disk_gb = 2.0
 summary_project_id = ""     # an Obrenna project with memory switched off; blank = no summaries
-# summary_model = "obrenna-ctx/qwen3-14b-heretic-14b:24576"
 
 # agent_token_env = "OBRENNA_AGENT_TOKEN"
 # agent_token_file = "./.agent_token"

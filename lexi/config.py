@@ -65,10 +65,9 @@ class BrainConfig:
     tunnel_base_url: str = "https://llm.alex-dyakin.com"
     # The Obrenna project voice chats belong to. Every new chat needs one; blank = the brain cannot be used.
     project_id: str = ""
-    # A small/fast model for voice, so text chat can keep its bigger one. Sent with every turn as model_id, and must
-    # be the exact name of an installed model: Obrenna never picks another one instead.
-    orchestrator: str = "qwen3.5-4b-claude-opus-reasoning-distilled-v2"
-    # No longer sent. Still accepted, because existing config.toml files have it.
+    # No longer sent: the model is chosen on alison, in the project's settings. Still accepted, because existing
+    # config.toml files have them.
+    orchestrator: str = ""
     workers_enabled: bool = False
     request_timeout_s: float = 120.0
     connect_timeout_s: float = 3.0
@@ -192,7 +191,6 @@ class RecordingConfig:
     # The Obrenna project for summaries. Its memory must be switched off, or the brain remembers what happens in a game
     # as facts about the household. Blank = no summaries are written; recordings wait in Lexicon.
     summary_project_id: str = ""
-    summary_model: str = "obrenna-ctx/qwen3-14b-heretic-14b:24576"
     # How much transcript the brain reads at once. 3000 words are about 4000 tokens.
     summary_words_per_part: int = 3000
     summary_check_interval_s: float = 300.0

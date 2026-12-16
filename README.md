@@ -249,32 +249,14 @@ made once, whose ids go in `config.toml`:
 - `[recording] summary_project_id`: summaries of recordings. Switch its memory off (`PATCH /api/projects/{id}` with
   `{"memory_enabled": false}`), or Obrenna remembers what happens in a game as facts about the household.
 
-`[brain] orchestrator` and `[recording] summary_model` must be exact names of installed models.
+Each project's default model answers its chats, so models are changed on alison and Lexi never names one.
 
-## Gateway route (required companion change, on alison)
+## Gateway (on alison)
 
-The Obrenna gateway authenticates with a **browser cookie**. Lexi is headless,
-so it needs a Caddy route that authenticates its calls with the same **shared secret** the codebase-agent uses
-(`/_auth/verify-agent`, `X-Obrenna-Agent-Token`). In the gateway `Caddyfile`,
-mirror the codebase-agent block for the two paths Lexi uses:
-
-```caddy
-@lexi {
-    header X-Obrenna-Agent-Token *
-    path /api/turns /api/turns/*/events
-}
-handle @lexi {
-    forward_auth localhost:9100 {
-        uri /_auth/verify-agent
-        copy_headers Authorization X-Obrenna-Agent-Token
-    }
-    reverse_proxy localhost:8000
-}
-```
-
-(Browsers send no such header, so they keep using the cookie-checked
-`handle {}` block. Keep `OBRENNA_AGENT_TOKEN` ≥ 32 chars; the verifier fails
-closed.)
+Lexi is headless, so the gateway checks the shared secret in `X-Obrenna-Agent-Token` (`OBRENNA_AGENT_TOKEN` or
+`.agent_token` here, the same value on alison). It lets through only the two calls Lexi makes, `POST /api/turns` and
+`GET /api/turns/{id}/events`, and refuses everything else with a 403. The events must not be buffered
+(`flush_interval -1` in Caddy), or an answer is only spoken once it is complete.
 
 ## Deployment note
 

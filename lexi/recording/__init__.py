@@ -50,8 +50,7 @@ def build_recorder(config: "LexiConfig", voice_activity_detector) -> Recorder | 
 
     # Never falls back to the voice project: that one has a memory, and recordings must stay out of it
     if config.recording.summary_project_id:
-        brain_config = replace(config.brain, project_id=config.recording.summary_project_id,
-                               orchestrator=config.recording.summary_model)
+        brain_config = replace(config.brain, project_id=config.recording.summary_project_id)
         RecordingSummarizer(
             lexicon, ObrennaClient(brain_config, config.agent_token()),
             words_per_part=config.recording.summary_words_per_part,

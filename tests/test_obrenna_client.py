@@ -86,15 +86,13 @@ def test_streams_tokens_and_returns_final_text(monkeypatch):
 def test_a_request_has_only_fields_obrenna_accepts(monkeypatch):
     # Obrenna answers 422 to any other field
     brain = FakeBrain(monkeypatch, ANSWER, ANSWER)
-    client = make_client(orchestrator="some-model")
+    client = make_client(orchestrator="some-model")  # in old config files; the project decides the model now
     client.stream_turn("hi")
     client.stream_turn("and then?", chat_id="c1")
     first, second = [json.loads(request.content) for request in brain.requests if request.method == "POST"]
     first_id, second_id = first.pop("client_request_id"), second.pop("client_request_id")
-    assert first == {"message": "hi", "project_id": "p1", "model_id": "some-model",
-                     "thinking_enabled": False, "web_search": False}
-    assert second == {"message": "and then?", "chat_id": "c1", "model_id": "some-model",
-                      "thinking_enabled": False, "web_search": False}
+    assert first == {"message": "hi", "project_id": "p1", "thinking_enabled": False, "web_search": False}
+    assert second == {"message": "and then?", "chat_id": "c1", "thinking_enabled": False, "web_search": False}
     assert first_id != second_id and 8 <= len(first_id) <= 128
 
 
