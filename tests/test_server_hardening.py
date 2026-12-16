@@ -11,6 +11,9 @@ class _FakeStt:
         self.seen = (len(pcm), sample_rate)
         return "hello"
 
+    def transcribe_wake_word(self, pcm: bytes, wake_word: str) -> str:
+        return f"listening for {wake_word}"
+
 
 class _FakeSttState:
     def __init__(self, token=TOKEN):
@@ -134,7 +137,7 @@ class _FakeRecordingStt:
         return f"recording model, expecting {vocabulary}"
 
 
-def test_the_recording_profile_uses_the_recording_model_and_the_vocabulary():
+def test_each_stt_profile_uses_its_own_model_and_the_vocabulary():
     state = _FakeSttState()
     state.recording_stt = _FakeRecordingStt()
     client = TestClient(create_stt_app(state))
@@ -145,5 +148,6 @@ def test_the_recording_profile_uses_the_recording_model_and_the_vocabulary():
 
     assert transcribe(profile="recording", vocabulary="Strahd & Co").json()["transcript"] \
         == "recording model, expecting Strahd & Co"
+    assert transcribe(profile="wake_word", vocabulary="hey jarvis").json()["transcript"] == "listening for hey jarvis"
     assert transcribe().json()["transcript"] == "hello"
     assert transcribe(profile="other").status_code == 400

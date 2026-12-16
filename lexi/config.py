@@ -124,6 +124,10 @@ class EngineConfig:
     # chatter from waking it. Each wake logs its peak score, and each run that
     # was too short logs "Wake word ignored", so this can be tuned from the log.
     wake_frames: int = 2
+    # With stt_remote_url set, the sound that woke Lexi is also transcribed there, and
+    # Lexi goes back to listening unless it contains this. Must match wake_model.
+    # Empty = no second check. Logs "Wake check passed/failed: heard ...".
+    wake_check_word: str = "hey jarvis"
     vad_aggressiveness: int = 2      # webrtcvad 0..3
     sample_rate: int = 16000
     models_dir: str = "./models"

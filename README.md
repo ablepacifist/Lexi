@@ -197,6 +197,12 @@ offload host needs just `faster-whisper` installed, nothing else from
 clip), which keeps it on faster-whisper's numpy decode path — **no PyAV
 needed**, which matters on Windows hosts where PyAV can be a fight to install.
 
+The service also double-checks the wake word. The second of sound that woke Lexi
+goes to `POST /stt?profile=wake_word` while the command is being recorded, and
+Lexi goes back to listening unless `wake_check_word` was heard there. If the
+service can't be reached, the wake counts. The log says `Wake check passed` or
+`Wake check failed`, with the words it heard.
+
 On the Pi, point `LEXI_STT_REMOTE_URL` at it (e.g.
 `http://192.168.1.4:8765`) and set `LEXI_TOOL_TOKEN` to the same value on both
 machines. `engines/stt_remote.py`'s `RemoteStt` then POSTs each utterance there

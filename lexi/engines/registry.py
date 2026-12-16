@@ -11,6 +11,7 @@ from .stt_remote import RemoteStt
 from .tts import PiperTts
 from .vad import WebrtcVad
 from .wake import OpenWakeWord
+from .wake_check import WakeCheck
 
 
 @dataclass
@@ -19,13 +20,18 @@ class Engines:
     tts: PiperTts
     vad: WebrtcVad
     wake: OpenWakeWord | None
+    wake_check: WakeCheck | None = None  # needs the remote speech server
 
 
 def build_engines(cfg: EngineConfig) -> Engines:
     stt = RemoteStt(cfg) if cfg.stt_remote_url else WhisperStt(cfg)
+    wake_check = None
+    if cfg.wake_enabled and cfg.wake_check_word and isinstance(stt, RemoteStt):
+        wake_check = WakeCheck(stt, cfg.wake_check_word, cfg.sample_rate)
     return Engines(
         stt=stt,
         tts=PiperTts(cfg),
         vad=WebrtcVad(cfg),
         wake=OpenWakeWord(cfg) if cfg.wake_enabled else None,
+        wake_check=wake_check,
     )

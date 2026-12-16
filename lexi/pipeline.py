@@ -16,6 +16,7 @@ from typing import Callable
 from . import audio
 from .config import LexiConfig
 from .engines.registry import Engines
+from .engines.wake_check import WakeCheck
 from .history import ConversationLog
 from .identity import IdentityResolver
 from .intents import match_media_intent, match_recording_intent
@@ -112,7 +113,9 @@ class VoicePipeline:
             audio.play_pcm(pcm, self._engines.tts.sample_rate)
 
     # ── mic-driven (aragon device) ───────────────────────────────────────────
-    def run_voice_turn(self, *, speak: bool = True) -> str:  # pragma: no cover - hardware
+    def run_voice_turn(
+        self, *, speak: bool = True, wake_check: WakeCheck | None = None
+    ) -> str:  # pragma: no cover - hardware
         if not self._engines:
             raise RuntimeError("No engines configured; cannot capture/transcribe.")
         # The wake word just fired. PAUSE any music (don't kill it): a paused
@@ -125,8 +128,17 @@ class VoicePipeline:
             resume_after = True
         self.session.set_state(State.LISTENING)
         pcm = audio.record_until_silence(self._cfg.engines.sample_rate, self._engines.vad)
-        transcript = self._engines.stt.transcribe(pcm, self._cfg.engines.sample_rate)
-        logger.info("Transcript: %s", transcript)
+        being_recorded = self._recorder is not None and self._recorder.is_open and not self._recorder.is_paused
+        false_wake = wake_check is not None and not wake_check.is_confirmed()
+        transcript = ""
+        if not false_wake or being_recorded:
+            transcript = self._engines.stt.transcribe(pcm, self._cfg.engines.sample_rate)
+            logger.info("Transcript: %s", transcript)
+        if false_wake:
+            # Nobody spoke to Lexi. During a recording it is talk at the table, which this turn kept from the recorder.
+            if transcript.strip():
+                self._recorder.add_spoken_text(transcript)
+            transcript = ""
         if not transcript.strip():
             if resume_after and self._media is not None:
                 self._media.resume()
@@ -181,7 +193,6 @@ class VoicePipeline:
                 return label
         # Not a command, so during a recording this may well be talk at the table that woke Lexi by accident. This
         # turn held the microphone, so its words would otherwise be missing from the transcript.
-        being_recorded = self._recorder is not None and self._recorder.is_open and not self._recorder.is_paused
         if being_recorded:
             self._recorder.add_spoken_text(transcript)
         # A chat turn needs to speak the reply. On an exclusive audio device a
@@ -406,6 +417,7 @@ class VoicePipeline:
 
         sr = self._cfg.engines.sample_rate
         wake = self._engines.wake
+        wake_check = self._engines.wake_check
         frame_len = int(sr * 0.08)  # 80 ms, openWakeWord's expected frame size
         logger.info("Listening for wake word...")
         while True:
@@ -423,6 +435,8 @@ class VoicePipeline:
                                 self.speak_sentence(announcement)
                             except Exception:  # noqa: BLE001 - keep the appliance alive
                                 logger.exception("could not say: %s", announcement)
+                    if wake_check is not None:
+                        wake_check.add_audio_frame(bytes(data))
                     if wake is None or wake.detect(bytes(data)):
                         detected = True
                         break
@@ -438,7 +452,9 @@ class VoicePipeline:
                 # already handles a missing brain; this catches anything else
                 # (audio glitch, network blip) so Lexi keeps listening.
                 try:
-                    self.run_voice_turn(speak=True)
+                    if wake_check is not None:
+                        wake_check.start()
+                    self.run_voice_turn(speak=True, wake_check=wake_check)
                 except Exception:  # noqa: BLE001 - keep the appliance alive
                     logger.exception("voice turn failed; continuing to listen")
                 if wake is not None:

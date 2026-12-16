@@ -229,9 +229,10 @@ def create_stt_app(state: _SttState | None = None) -> FastAPI:
         host on faster-whisper's numpy path — no PyAV needed.
 
         ``profile=recording`` uses the more accurate model for long recordings, and ``vocabulary`` lists names it
-        should know how to spell."""
-        if profile not in ("command", "recording"):
-            raise HTTPException(400, "profile must be command or recording")
+        should know how to spell. ``profile=wake_word`` is for the second that woke Lexi, with the wake word as
+        ``vocabulary``."""
+        if profile not in ("command", "recording", "wake_word"):
+            raise HTTPException(400, "profile must be command, recording or wake_word")
         pcm = await _read_body_capped(request)
         if not pcm:
             raise HTTPException(400, "empty audio upload")
@@ -242,6 +243,8 @@ def create_stt_app(state: _SttState | None = None) -> FastAPI:
             # Off the event loop, so one long transcription does not hold up every other request
             if profile == "recording":
                 transcript = await run_in_threadpool(st.recording_stt.transcribe, pcm, sample_rate, vocabulary)
+            elif profile == "wake_word":
+                transcript = await run_in_threadpool(st.stt.transcribe_wake_word, pcm, vocabulary)
             else:
                 transcript = await run_in_threadpool(st.stt.transcribe, pcm, sample_rate)
         except Exception as exc:
