@@ -18,10 +18,12 @@ from .config import LexiConfig
 from .engines.registry import Engines
 from .history import ConversationLog
 from .identity import IdentityResolver
-from .intents import match_media_intent
+from .intents import match_media_intent, match_recording_intent
 from .lights import LightIntent, LightRouter, match_light_intent, summarize
 from .media import MediaError, MediaPlayer
 from .obrenna_client import BrainAuthError, BrainUnreachable, ObrennaClient
+from .recording import Recorder
+from .recording.recording_types import DND_SESSION
 from .session import State, VoiceSession
 
 logger = logging.getLogger(__name__)
@@ -38,6 +40,7 @@ class VoicePipeline:
         media: MediaPlayer | None = None,
         history: ConversationLog | None = None,
         lights: LightRouter | None = None,
+        recorder: Recorder | None = None,
     ):
         self._cfg = cfg
         self._client = client
@@ -46,6 +49,7 @@ class VoicePipeline:
         self._media = media
         self._history = history
         self._lights = lights
+        self._recorder = recorder
         self.session = session or VoiceSession(account_id=identity.account_id())
 
     def _log(self, transcript: str, kind: str, detail: dict) -> None:
@@ -83,7 +87,6 @@ class VoicePipeline:
 
         result = self._client.stream_turn(
             text,
-            account_id=self.session.account_id,
             chat_id=self.session.chat_id,
             on_token=on_token,
             on_event=on_event,
@@ -129,6 +132,20 @@ class VoicePipeline:
                 self._media.resume()
             self.session.set_state(State.IDLE)
             return ""
+        # Long recordings ("start the session", "end the session"). First, because "pause the recording" must not
+        # pause the music.
+        recording_action = match_recording_intent(transcript)
+        if recording_action is not None:
+            # Everybody must hear that they are being recorded, and paused music would mute that on an exclusive device
+            if resume_after and not self._cfg.engines.audio_shared and self._media is not None:
+                self._media.stop()
+                resume_after = False
+            reply = self._handle_recording_intent(recording_action, speak=speak)
+            self._log(transcript, "recording", {"action": recording_action, "result": reply})
+            if resume_after and self._media is not None:
+                self._media.resume()
+            self.session.set_state(State.IDLE)
+            return reply
         # Light commands ("turn on the lamp", "make it blue") are local too, and are
         # matched BEFORE media because "put on …" is also a media phrase. Lights
         # don't touch the music, so it resumes afterwards.
@@ -162,6 +179,11 @@ class VoicePipeline:
                     "result": label,
                 })
                 return label
+        # Not a command, so during a recording this may well be talk at the table that woke Lexi by accident. This
+        # turn held the microphone, so its words would otherwise be missing from the transcript.
+        being_recorded = self._recorder is not None and self._recorder.is_open and not self._recorder.is_paused
+        if being_recorded:
+            self._recorder.add_spoken_text(transcript)
         # A chat turn needs to speak the reply. On an exclusive audio device a
         # paused mpv would mute TTS, so unless the OS mixes them we must stop the
         # music (and can't resume it); with shared audio we speak over it + resume.
@@ -174,7 +196,7 @@ class VoicePipeline:
             reply = self.run_text_turn(transcript, speak=speak)
         except (BrainUnreachable, BrainAuthError) as exc:
             logger.warning("brain unavailable: %s", exc)
-            if speak:
+            if speak and not being_recorded:  # don't interrupt the table to say nothing can be done
                 try:
                     self.speak_sentence("Sorry, the brain is offline right now.")
                 except Exception:  # noqa: BLE001 - TTS best-effort
@@ -188,6 +210,48 @@ class VoicePipeline:
         if resume_after and self._media is not None:
             self._media.resume()
         return reply
+
+    def _handle_recording_intent(self, action: str, *, speak: bool) -> str:
+        """Start, pause, resume or end the recording and say what happened. Everybody at the table hears it, which is
+        also how they know they are being recorded."""
+        reply = self._change_recording(action)
+        if speak:
+            try:
+                self.speak_sentence(reply)
+            except Exception as exc:  # noqa: BLE001 - a TTS hiccup must not undo the change
+                logger.warning("recording confirmation TTS skipped: %s", exc)
+        return reply
+
+    def _change_recording(self, action: str) -> str:
+        recorder = self._recorder
+        if recorder is None:
+            return "Sorry, I can't record on this device."
+        if action == "start":
+            if recorder.is_paused:
+                recorder.resume()
+                return "Okay, recording again."
+            if recorder.is_open:
+                return "I'm already recording."
+            if not recorder.has_enough_disk_space():
+                return "Sorry, I don't have enough storage left to record."
+            recorder.start(DND_SESSION)
+            wake_phrase = self._cfg.engines.wake_model.replace("_", " ")
+            return (f"Okay, I'm recording this {DND_SESSION.spoken_name}. "
+                    f"Say {wake_phrase}, end the session, when you're done.")
+        if not recorder.is_open:
+            return "I'm not recording anything."
+        if action == "pause":
+            if recorder.is_paused:
+                return "It's already paused."
+            recorder.pause()
+            return "Okay, I stopped listening. Say resume the session to go on."
+        if action == "resume":
+            if not recorder.is_paused:
+                return "I'm already recording."
+            recorder.resume()
+            return "Okay, recording again."
+        recorder.end()
+        return "Okay, the recording is done. I'll write the summary when the brain is available."
 
     def _handle_light_intent(self, intent: LightIntent, *, speak: bool) -> tuple[str, dict]:
         """Run a light command and say the outcome. Returns (reply, log detail).
@@ -351,12 +415,25 @@ class VoicePipeline:
             ) as stream:
                 while True:
                     data, _ = stream.read(frame_len)
+                    if self._recorder is not None:
+                        self._recorder.add_audio_frame(bytes(data))
+                        announcement = self._recorder.take_announcement()
+                        if announcement:
+                            try:
+                                self.speak_sentence(announcement)
+                            except Exception:  # noqa: BLE001 - keep the appliance alive
+                                logger.exception("could not say: %s", announcement)
                     if wake is None or wake.detect(bytes(data)):
                         detected = True
                         break
             # Stream closed here → the mic is free for run_voice_turn's capture.
             if detected:
-                logger.info("Wake word detected.")
+                gate = getattr(wake, "gate", None)
+                if gate is not None:
+                    logger.info("Wake word detected: score %.2f over %d frames.",
+                                gate.last_peak, gate.last_frames)
+                else:
+                    logger.info("Wake word detected.")
                 # The always-on loop must outlive any single turn. run_voice_turn
                 # already handles a missing brain; this catches anything else
                 # (audio glitch, network blip) so Lexi keeps listening.

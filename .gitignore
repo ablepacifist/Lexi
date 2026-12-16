@@ -15,6 +15,9 @@ models/
 srv_out.txt
 *.log
 
+# Recordings on their way to Lexicon (private audio; deleted once their text is saved)
+/recordings/
+
 # Conversation transcript log (private; TTL-pruned)
 logs/
 

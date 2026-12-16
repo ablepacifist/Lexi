@@ -8,16 +8,16 @@ service for Lexi (see below) — it does not run the voice loop itself.
 
 **Only text crosses the network.** Lexi does mic → wake word → VAD → Whisper (STT)
 locally (or offloaded to aragon — still just a transcript over the LAN), sends
-the transcript to Obrenna's existing `POST /api/chat/stream`, streams the answer
+the transcript to Obrenna's `POST /api/turns`, streams the answer
 tokens back, sentence-chunks them, and speaks them with Piper — all locally. No
 audio leaves the Pi, and **nothing calls a cloud service**: every engine is local
 inference on local model files.
 
 ```
 Pi (Lexi):      mic → wake → VAD → STT ─┐
-                                          │  text + account_id  (LAN → tunnel)
+                                          │  text  (tunnel → LAN)
    Piper ← sentence-chunk ← tokens (SSE) ◄┼──────────────────────────────────►  alison: Obrenna gateway
-                                          │                                        → POST /api/chat/stream
+                                          │                                        → POST /api/turns
    speaker ◄─────────────────────────────┘                                        → small voice model
 
                  (optional) STT offload: Pi --[PCM over LAN]--> aragon: lexi.server --stt
@@ -34,10 +34,10 @@ Pi (Lexi):      mic → wake → VAD → STT ─┐
 - **media** — talks to the Lexicon library directly (play/playlist/live-stream/
   skip/pause/resume via mpv), so music works even with the brain offline.
 - **history** — a local, TTL'd JSONL transcript of every turn, for debugging.
-- **identity** — resolves the speaking **Lexicon** user → `account_id` the brain
-  scopes memory by (per-user memory).
-- **obrenna_client** — talks to the brain: LAN-primary/tunnel-fallback, gateway
-  shared-secret auth, SSE token streaming.
+- **identity** — resolves the speaking **Lexicon** user → `account_id` in the
+  conversation log.
+- **obrenna_client** — talks to the brain: tunnel first, LAN as fallback, gateway
+  shared-secret auth, SSE token streaming that survives a dropped connection.
 
 ## Install
 
@@ -142,6 +142,23 @@ loginctl enable-linger "$USER"   # so it keeps running after you log out / on bo
 (`_claim_single_instance`, via a pidfile) — if an orphaned `--voice` process is
 still holding the device, starting a new one kills it first.
 
+## Long recordings (D&D sessions)
+
+"Hey jarvis, start the session" records everything the microphone hears until "hey jarvis, end the session". "Pause the
+session" and "resume the session" work too, and so do lights, music and questions while it records. The code is in
+`lexi/recording/`:
+
+1. **Recorder**: cuts the audio into segments of about 30 seconds, at a pause in the talking, and saves them in
+   `recordings/`.
+2. **Uploader**: sends each segment to the `--stt` service, saves the text in Lexicon and then deletes the audio. While
+   either of those is down the segments wait on disk. A restart of Lexi continues the recording.
+3. **Summarizer**: asks the brain for a summary of finished recordings, part by part because hours of talking do not fit
+   in the model at once. While the brain is off, the recording waits in Lexicon.
+
+A recording ends by itself after an hour without speech, after 12 hours, or when the disk is nearly full. All limits are
+in the `[recording]` section of the config. It needs `stt_remote_url` and the tool token; the Pi never transcribes a
+recording itself. The kinds of recording, and what their summaries contain, are in `recording_types.py`.
+
 ## Music & media (Lexicon library)
 
 Spoken music commands ("play X", "stop", "skip", "shuffle my music", "play the
@@ -223,33 +240,23 @@ Audio is reached via the per-user PipeWire socket under `XDG_RUNTIME_DIR`;
 interactive/SSH sessions set it, and Lexi defaults it to `/run/user/<uid>` if a
 lean launcher (cron/systemd) leaves it unset.
 
-## Brain side (alison) — already landed
+## Brain side (alison)
 
-Obrenna reuses its existing streaming route; Lexi passes two optional fields:
-`account_id` (per-user memory) and `orchestrator` (small voice model, e.g.
-`qwen3.5-4b-claude-opus-reasoning-distilled-v2`). No new brain route.
+Lexi asks with `POST /api/turns` and reads the answer from `GET /api/turns/{id}/events`. Obrenna needs two projects,
+made once, whose ids go in `config.toml`:
 
-## Gateway route (required companion change, on alison)
+- `[brain] project_id`: voice chats.
+- `[recording] summary_project_id`: summaries of recordings. Switch its memory off (`PATCH /api/projects/{id}` with
+  `{"memory_enabled": false}`), or Obrenna remembers what happens in a game as facts about the household.
 
-The Obrenna gateway currently authenticates `/api/chat/*` with a **browser
-cookie**. Lexi is headless, so add a Caddy route that authenticates the voice
-call with the same **shared secret** the codebase-agent uses
-(`/_auth/verify-agent`, `X-Obrenna-Agent-Token`). In the gateway `Caddyfile`,
-mirror the codebase-agent block for the chat-stream path:
+Each project's default model answers its chats, so models are changed on alison and Lexi never names one.
 
-```caddy
-handle /api/chat/stream {
-    forward_auth localhost:9100 {
-        uri /_auth/verify-agent
-        copy_headers Authorization X-Obrenna-Agent-Token
-    }
-    reverse_proxy localhost:8000
-}
-```
+## Gateway (on alison)
 
-(Browser chat continues to use the cookie-checked `handle {}` block for the
-non-streaming route. Keep `OBRENNA_AGENT_TOKEN` ≥ 32 chars; the verifier fails
-closed.)
+Lexi is headless, so the gateway checks the shared secret in `X-Obrenna-Agent-Token` (`OBRENNA_AGENT_TOKEN` or
+`.agent_token` here, the same value on alison). It lets through only the two calls Lexi makes, `POST /api/turns` and
+`GET /api/turns/{id}/events`, and refuses everything else with a 403. The events must not be buffered
+(`flush_interval -1` in Caddy), or an answer is only spoken once it is complete.
 
 ## Deployment note
 

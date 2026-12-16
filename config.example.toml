@@ -8,14 +8,13 @@
 # — PUBLIC_BRAIN_URL / ALISON_LAN_IP+BRAIN_LAN_PORT in the root .env, or
 # Lexi/.env for a standalone checkout — not from this file. See
 # Lexi/.env.example.
-orchestrator = "qwen3.5-4b-claude-opus-reasoning-distilled-v2"
-workers_enabled = false
+project_id = ""              # the Obrenna project for voice chats; required. Its settings decide the model
 request_timeout_s = 120.0
 connect_timeout_s = 3.0
 
 [identity]
-# Lexicon owns identity. Lexi resolves the speaking user to an account_id the
-# brain scopes memory by. lexicon_base_url comes from the env registry now
+# Lexicon owns identity. Lexi resolves the speaking user to an account_id for
+# its conversation log. lexicon_base_url comes from the env registry now
 # (LEXICON_PORT, composed as http://127.0.0.1:<port>) — not from this file.
 # See Lexi/.env.example.
 default_account_id = "local-default"   # used when no Lexicon session is present
@@ -40,9 +39,19 @@ tts_voice = "en_US-lessac-medium"
 wake_enabled = true
 wake_model = "hey_jarvis"   # openWakeWord model (swap for a custom "Hey Obrenna")
 wake_threshold = 0.5
+wake_frames = 2             # 80 ms frames in a row over the threshold before waking; 1 = any single frame
 vad_aggressiveness = 2      # 0..3
 sample_rate = 16000
 models_dir = "./models"
+recording_stt_model = "small.en"  # what the --stt service uses for long recordings
+
+[recording]
+# "hey jarvis, start the session" ... "hey jarvis, end the session"
+enabled = true
+end_after_silence_minutes = 60.0
+max_hours = 12.0
+min_free_disk_gb = 2.0
+summary_project_id = ""     # an Obrenna project with memory switched off; blank = no summaries
 
 # agent_token_env = "OBRENNA_AGENT_TOKEN"
 # agent_token_file = "./.agent_token"

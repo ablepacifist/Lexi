@@ -1,8 +1,8 @@
-"""Resolve which Lexicon user is speaking → an account_id the brain scopes by.
+"""Resolve which Lexicon user is speaking → the account_id in the conversation log.
 
 Decision: per-Lexicon-user identity. Lexicon owns identity (session cookie,
 JSESSIONID). Lexi asks Lexicon "who am I" via ``GET /api/auth/me`` using a
-session it holds, and passes the returned user id to the brain as account_id.
+session it holds. The brain is not told: Obrenna has no per-user accounts.
 
 First cut: identity is the Lexicon user whose session Lexi holds (a per-device
 login). Real per-speaker attribution on a shared device (voice enrollment /
