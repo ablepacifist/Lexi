@@ -31,7 +31,8 @@ DND_SESSION = RecordingType(
                                             "with one line about each"),
         SummarySection("Open threads", "a bullet for each unfinished quest, promise, mystery or decision "
                                        "to pick up next time"),
-        SummarySection("Loot and rewards", "a bullet for each item, amount of gold and XP gained, spent or lost"),
+        SummarySection("Loot and rewards", "a bullet for each item, amount of gold and XP that was really gained, "
+                                           "spent or lost in the end. Leave out prices and offers that were not accepted"),
         SummarySection("Best moments", "a bullet for each funny line, clever idea or memorable dice roll"),
     ),
 )

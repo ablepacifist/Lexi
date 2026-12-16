@@ -164,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     pipeline, cfg = _build(speak=speak, need_engines=speak or args.voice, listens_to_mic=args.voice)
 
     if args.voice:  # pragma: no cover - hardware
+        if speak:
+            pipeline._engines.tts.warm_up()
         # Wake-gated when a wake word is configured, which is the normal case:
         # listen_loop waits for the wake word and only then records a turn.
         # Without this, --voice recorded and transcribed continuously — the

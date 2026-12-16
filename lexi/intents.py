@@ -58,7 +58,8 @@ _PLAY = re.compile(
 _ALL_MUSIC = {"my music", "everything", "all", "music", "all music", "my library", "all my music"}
 
 
-# Long recordings. Whisper writes "D&D" in many ways, and "end the session" often arrives as "and the session".
+# Long recordings. Whisper writes "D&D" in many ways, and "end the session" often arrives as "and the session"
+# or "end of the session".
 _DND = r"(?:d\s*(?:&|and|n)\s*d|dungeons\s*(?:&|and)\s*dragons)"
 _RECORDING_SUBJECT = (
     rf"(?:(?:the|a|an|our|my|this)\s+)?(?:new\s+)?"
@@ -70,7 +71,7 @@ _RECORDING_PAUSE = re.compile(_LEAD + rf"pause\s+{_RECORDING_SUBJECT}" + _TRAIL,
 _RECORDING_RESUME = re.compile(
     _LEAD + rf"(?:resume|continue|unpause|restart)\s+{_RECORDING_SUBJECT}" + _TRAIL, re.I)
 _RECORDING_END = re.compile(
-    _LEAD + rf"(?:(?:end|stop|finish)(?:\s+recording)?|and|in)\s+{_RECORDING_SUBJECT}" + _TRAIL, re.I)
+    _LEAD + rf"(?:(?:end|stop|finish)(?:\s+recording)?|and|in)(?:\s+of)?\s+{_RECORDING_SUBJECT}" + _TRAIL, re.I)
 
 
 def match_recording_intent(text: str) -> str | None:

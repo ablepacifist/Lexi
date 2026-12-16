@@ -149,6 +149,7 @@ def segment_seconds(folder):
     ("stop recording", "end"),
     ("finish the session", "end"),
     ("And the session.", "end"),  # what Whisper often hears for "end the session"
+    ("end of the session.", "end"),
 ])
 def test_recording_commands(said, action):
     assert match_recording_intent(said) == action
@@ -485,9 +486,10 @@ GOOD_SUMMARY = "\n".join(f"## {section.heading}\nSomething." for section in DND_
 
 
 class FakeBrain:
-    def __init__(self, *summaries, problem=None):
+    def __init__(self, *summaries, problem=None, event_types=()):
         self.summaries = list(summaries)
         self.problem = problem
+        self.event_types = event_types
         self.prompts = []
 
     def stream_turn(self, message, *, chat_id=None, on_token=None, on_event=None):
@@ -495,6 +497,8 @@ class FakeBrain:
         if self.problem:
             raise self.problem
         self.prompts.append(message)
+        for event_type in self.event_types:
+            on_event({"type": event_type})
         is_final_request = "BEGIN NOTES" in message
         return SimpleNamespace(text=self.summaries.pop(0) if is_final_request else "short notes", chat_id="x")
 
@@ -550,6 +554,22 @@ def test_a_summary_that_stays_incomplete_is_reported(lexicon):
     make_summarizer(lexicon, FakeBrain("## Story\nOnly this.", "## Story\nOnly this.")).summarize_next()
     assert lexicon.summaries == {}
     assert "Open threads" in lexicon.summary_errors[7]
+
+
+def test_a_document_instead_of_an_answer_is_reported(lexicon):
+    """Seen for real: Obrenna built a document and only answered 'Created the document "Structured Report"'."""
+    lexicon.awaiting_summary = [recording_awaiting_summary()]
+    make_summarizer(lexicon, FakeBrain(GOOD_SUMMARY, event_types=["agent.artifact_ready"])).summarize_next()
+    assert lexicon.summaries == {}
+    assert "document" in lexicon.summary_errors[7]
+
+
+def test_a_summary_without_any_content_is_reported(lexicon):
+    lexicon.awaiting_summary = [recording_awaiting_summary()]
+    empty_summary = "\n\n".join(f"## {section.heading}\nNothing noted." for section in DND_SESSION.summary_sections)
+    make_summarizer(lexicon, FakeBrain(empty_summary)).summarize_next()
+    assert lexicon.summaries == {}
+    assert "nothing" in lexicon.summary_errors[7]
 
 
 def test_an_error_from_the_brain_is_reported(lexicon):
