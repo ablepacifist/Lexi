@@ -85,7 +85,7 @@ class ObrennaClient:
         request = {
             "message": message,
             "thinking_enabled": False,
-            "web_search": False,
+            "web_search": self._cfg.web_search,
             # One id for all attempts: Obrenna then runs the turn once, even when the first answer got lost
             "client_request_id": str(uuid.uuid4()),
         }

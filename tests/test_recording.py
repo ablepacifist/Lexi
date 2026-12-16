@@ -672,6 +672,7 @@ def test_summaries_only_ever_use_their_own_project(tmp_path, monkeypatch, summar
     config.brain.project_id = "voice-project-with-memory"
     assert build_recorder(config, FakeVoiceActivityDetector()) is not None
     assert [summarizer._brain._cfg.project_id for summarizer in started] == ([summary_project_id] if summary_project_id else [])
+    assert not any(summarizer._brain._cfg.web_search for summarizer in started)
 
 
 def test_recording_stays_off_without_a_speech_to_text_service(tmp_path, monkeypatch):

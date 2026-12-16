@@ -48,9 +48,10 @@ def build_recorder(config: "LexiConfig", voice_activity_detector) -> Recorder | 
         storage, RecordingTranscriber(config.engines.stt_remote_url, token, config.engines.sample_rate), lexicon)
     uploader.start()
 
-    # Never falls back to the voice project: that one has a memory, and recordings must stay out of it
+    # Never falls back to the voice project: that one has a memory, and recordings must stay out of it.
+    # No web search either: nothing said in a recording may end up in a search query.
     if config.recording.summary_project_id:
-        brain_config = replace(config.brain, project_id=config.recording.summary_project_id)
+        brain_config = replace(config.brain, project_id=config.recording.summary_project_id, web_search=False)
         RecordingSummarizer(
             lexicon, ObrennaClient(brain_config, config.agent_token()),
             words_per_part=config.recording.summary_words_per_part,

@@ -9,6 +9,7 @@
 # Lexi/.env for a standalone checkout — not from this file. See
 # Lexi/.env.example.
 project_id = ""              # the Obrenna project for voice chats; required. Its settings decide the model
+web_search = true            # voice questions may be looked up online; summaries of recordings never are
 request_timeout_s = 120.0
 connect_timeout_s = 3.0
 
