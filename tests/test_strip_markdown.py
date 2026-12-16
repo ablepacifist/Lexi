@@ -67,3 +67,13 @@ def test_empty_and_syntax_only_input():
     assert strip_markdown("") == ""
     # A sentence that was nothing but markup must not be sent to TTS at all.
     assert strip_markdown("---") == ""
+
+
+@pytest.mark.parametrize("written, spoken", [
+    ("See https://example.com/a?b=1 for more.", "See for more."),
+    ("Snow is likely (https://example.com/a).", "Snow is likely ."),
+    ("<https://example.com>", ""),
+    ("[https://example.com](https://example.com)", ""),
+])
+def test_web_addresses_are_not_spoken(written, spoken):
+    assert strip_markdown(written) == spoken

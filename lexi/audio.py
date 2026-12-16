@@ -18,6 +18,8 @@ _BOUNDARY = re.compile(r"([.!?])(\s+)|(\n+)")
 # Don't hold a partial sentence forever if the model never emits terminal
 # punctuation — flush once the buffer exceeds this many characters at a space.
 _SOFT_FLUSH_CHARS = 180
+# The line that starts the list of web pages below an answer the brain looked up.
+_SOURCES_LINE = re.compile(r"^[\s>#*_-]*sources?[\s*_:]*(?:$|[\[<]|https?://)", re.IGNORECASE)
 
 
 # Obrenna answers in markdown — it is the same brain the web UI talks to. Piper
@@ -51,6 +53,7 @@ _MD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"`([^`\n]+)`"), r"\1"),               # inline code
     (re.compile(r"!\[[^\]]*\]\([^)]*\)"), " "),        # images: drop entirely
     (re.compile(r"\[([^\]]+)\]\([^)]*\)"), r"\1"),     # links: keep the text
+    (re.compile(r"[(<]?https?://[^\s)>]+[)>]?"), " "),  # bare web addresses: drop entirely
     # Emphasis, built from _emph() below.
     (re.compile(r"\*\*\*" + _STAR + r"\*\*\*"), r"\1"),
     (re.compile(r"\*\*" + _STAR + r"\*\*"), r"\1"),                   # bold
@@ -77,14 +80,28 @@ def strip_markdown(text: str) -> str:
 
 
 class SentenceChunker:
-    """Feed streamed token text; get back complete sentences to synthesize."""
+    """Feed streamed token text; get back complete sentences to synthesize.
+
+    A list of sources ends an answer, so nothing from its first line on is returned."""
 
     def __init__(self, soft_flush_chars: int = _SOFT_FLUSH_CHARS):
         self._buf = ""
         self._soft = soft_flush_chars
+        self._in_sources = False
 
     def feed(self, text: str) -> list[str]:
         """Add streamed text; return zero or more ready-to-speak sentences."""
+        return self._without_sources(self._split(text))
+
+    def _without_sources(self, chunks: list[str]) -> list[str]:
+        spoken: list[str] = []
+        for chunk in chunks:
+            self._in_sources = self._in_sources or bool(_SOURCES_LINE.match(chunk))
+            if not self._in_sources:
+                spoken.append(chunk)
+        return spoken
+
+    def _split(self, text: str) -> list[str]:
         self._buf += text
         out: list[str] = []
         while True:
@@ -112,7 +129,9 @@ class SentenceChunker:
         """Return whatever remains at end of stream (may lack punctuation)."""
         rest = self._buf.strip()
         self._buf = ""
-        return rest or None
+        spoken = self._without_sources([rest]) if rest else []
+        self._in_sources = False
+        return spoken[0] if spoken else None
 
 
 # ── Mic / playback (lazy — needs sounddevice + PortAudio) ────────────────────
