@@ -280,6 +280,11 @@ class MediaPlayer:
         except ValueError:
             return None
 
+    def lexicon_json(self, path: str, params: dict | None = None):
+        """A signed-in GET on Lexicon for other features that use the same player (the weather). Raises MediaError
+        when Lexicon can't be reached or refuses."""
+        return self._authed_json(path, params)
+
     def fuzzy_find(self, query: str) -> dict | None:
         """Fallback when exact search misses (STT mis-hears a title): pick the
         closest-titled MUSIC/AUDIOBOOK track in the user's library."""
