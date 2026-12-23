@@ -124,6 +124,10 @@ class VoicePipeline:
         for pcm in self._engines.tts.synthesize(spoken):
             audio.play_pcm(pcm, self._engines.tts.sample_rate)
 
+    def _maybe_resume_music(self, resume_after: bool) -> None:
+        if resume_after and self._media is not None:
+            self._media.resume()
+
     # ── mic-driven (aragon device) ───────────────────────────────────────────
     def run_voice_turn(
         self, *, speak: bool = True, wake_check: WakeCheck | None = None
@@ -160,8 +164,8 @@ class VoicePipeline:
                 self._log(transcript, "timer", {"action": "silence"})
                 transcript = ""
         if not transcript.strip():
-            if resume_after and self._media is not None and not self._ringer.is_ringing:
-                self._media.resume()
+            if not self._ringer.is_ringing:
+                self._maybe_resume_music(resume_after)
             self.session.set_state(State.IDLE)
             return ""
         # Long recordings ("start the session", "end the session"). First, because "pause the recording" must not
@@ -174,8 +178,7 @@ class VoicePipeline:
                 resume_after = False
             reply = self._handle_recording_intent(recording_action, speak=speak)
             self._log(transcript, "recording", {"action": recording_action, "result": reply})
-            if resume_after and self._media is not None:
-                self._media.resume()
+            self._maybe_resume_music(resume_after)
             self.session.set_state(State.IDLE)
             return reply
         # Timers, before media: "stop the timer" must not stop the music.
@@ -189,8 +192,7 @@ class VoicePipeline:
                 except Exception as exc:  # noqa: BLE001 - a TTS hiccup must not undo the change
                     logger.warning("timer confirmation TTS skipped: %s", exc)
             self._log(transcript, "timer", {"action": timer_intent.action, "result": reply})
-            if resume_after and self._media is not None:
-                self._media.resume()
+            self._maybe_resume_music(resume_after)
             self.session.set_state(State.IDLE)
             return reply
         # Light commands ("turn on the lamp", "make it blue") are local too, and are
@@ -208,8 +210,7 @@ class VoicePipeline:
                 confirm = speak and (self._cfg.engines.audio_shared or not resume_after)
                 reply, detail = self._handle_light_intent(light_intent, speak=confirm)
                 self._log(transcript, "lights", detail)
-                if resume_after and self._media is not None:
-                    self._media.resume()
+                self._maybe_resume_music(resume_after)
                 self.session.set_state(State.IDLE)
                 return reply
         # Media commands ("play …", "stop", "skip", "live stream") are handled
@@ -241,7 +242,7 @@ class VoicePipeline:
         weather_reply = None
         if self._media is not None and self._media.enabled and is_local_weather_question(transcript):
             self.session.set_state(State.THINKING)
-            weather_reply = spoken_weather(self._media, transcript)
+            weather_reply = spoken_weather(self._media.lexicon_json, transcript)
         if weather_reply is not None:
             if speak:
                 self.session.set_state(State.SPEAKING)
@@ -250,8 +251,7 @@ class VoicePipeline:
                 except Exception as exc:  # noqa: BLE001 - TTS best-effort
                     logger.warning("weather TTS skipped: %s", exc)
             self._log(transcript, "weather", {"reply": weather_reply})
-            if resume_after and self._media is not None:
-                self._media.resume()
+            self._maybe_resume_music(resume_after)
             self.session.set_state(State.IDLE)
             return weather_reply
         # The brain (alison) is usually OFF. A chat turn that can't reach it must
@@ -266,13 +266,11 @@ class VoicePipeline:
                 except Exception:  # noqa: BLE001 - TTS best-effort
                     pass
             self._log(transcript, "error", {"error": str(exc)})
-            if resume_after and self._media is not None:
-                self._media.resume()
+            self._maybe_resume_music(resume_after)
             self.session.set_state(State.IDLE)
             return ""
         self._log(transcript, "chat", {"reply": reply})
-        if resume_after and self._media is not None:
-            self._media.resume()
+        self._maybe_resume_music(resume_after)
         return reply
 
     def _ring_finished_timers(self) -> None:
