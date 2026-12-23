@@ -49,13 +49,22 @@ _PLAYLIST = re.compile(
     _LEAD + r"(?:play|put on|start)\s+(?:the\s+)?playlist\s+(.+?)(\s+(?:on\s+shuffle|shuffled))?" + _TRAIL,
     re.I,
 )
-# "play X [on shuffle|shuffled]"  (single track, unless the shuffle suffix is present)
+# "play X [on shuffle|shuffled]"  (single track, unless the shuffle suffix is present). The longer openings come
+# first: alternation takes the leftmost one that fits, so with bare "play" first, "play me a song" searched for
+# "me a song".
 _PLAY = re.compile(
-    _LEAD + r"(?:play|put on|start playing|play some|play me|play)\s+(.+?)(\s+(?:on\s+shuffle|shuffled))?" + _TRAIL,
+    _LEAD + r"(?:start playing|play some|play me|put on|play)\s+(.+?)(\s+(?:on\s+shuffle|shuffled))?" + _TRAIL,
     re.I,
 )
 
 _ALL_MUSIC = {"my music", "everything", "all", "music", "all music", "my library", "all my music"}
+
+# "play a song", "play something": no title, so the whole library on shuffle. Searched as a title, "a song" found
+# the audiobook "Song of Swords".
+_ANY_MUSIC = _ALL_MUSIC | {
+    "a song", "song", "songs", "some songs", "a track", "something", "anything", "some music",
+    "a random song", "random song", "random songs", "random music", "any song", "any music",
+}
 
 
 # Long recordings. Whisper writes "D&D" in many ways, and "end the session" often arrives as "and the session"
@@ -108,6 +117,8 @@ def match_media_intent(text: str) -> dict | None:
         query = m.group(1).strip()
         if not query:
             return None
+        if query.lower() in _ANY_MUSIC:
+            return {"action": "play_playlist", "query": None, "shuffle": True, "all": True}
         # "play X on shuffle" (no "playlist" keyword) → treat X as a collection.
         if m.group(2):
             return {"action": "play_playlist", "query": query, "shuffle": True, "all": False}

@@ -38,6 +38,16 @@ def test_play_single_track_still_works():
     assert got == {"action": "play", "query": "dragon rider"}
 
 
+def test_asking_for_any_song_shuffles_the_library_instead_of_searching_for_the_words():
+    whole_library = {"action": "play_playlist", "query": None, "shuffle": True, "all": True}
+    for phrase in ("play a song", "Play a song.", "play me a song", "play something", "play some music",
+                   "play music", "play a random song"):
+        assert match_media_intent(phrase) == whole_library, phrase
+    # A real title that merely contains "song" is still a title.
+    assert match_media_intent("play song of swords") == {"action": "play", "query": "song of swords"}
+    assert match_media_intent("play me dragon rider") == {"action": "play", "query": "dragon rider"}
+
+
 def test_shuffle_and_playlists():
     assert match_media_intent("shuffle all my music") == {
         "action": "play_playlist", "query": None, "shuffle": True, "all": True,
