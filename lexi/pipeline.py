@@ -29,6 +29,7 @@ from .session import State, VoiceSession
 from .timers import TimerRinger, TimerStore
 from .timers.timer_handler import TimerHandler
 from .timers.timer_intents import is_silence_request, match_timer_intent
+from .weather import is_local_weather_question, spoken_weather
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +236,24 @@ class VoicePipeline:
         if resume_after and not self._cfg.engines.audio_shared and self._media is not None:
             self._media.stop()
             resume_after = False
+        # Weather at the player's own weather place comes from Lexicon, so it works while the brain is off. When
+        # Lexicon can't answer, or the weather is turned off, the brain gets the question as before.
+        weather_reply = None
+        if self._media is not None and self._media.enabled and is_local_weather_question(transcript):
+            self.session.set_state(State.THINKING)
+            weather_reply = spoken_weather(self._media, transcript)
+        if weather_reply is not None:
+            if speak:
+                self.session.set_state(State.SPEAKING)
+                try:
+                    self.speak_sentence(weather_reply)
+                except Exception as exc:  # noqa: BLE001 - TTS best-effort
+                    logger.warning("weather TTS skipped: %s", exc)
+            self._log(transcript, "weather", {"reply": weather_reply})
+            if resume_after and self._media is not None:
+                self._media.resume()
+            self.session.set_state(State.IDLE)
+            return weather_reply
         # The brain (alison) is usually OFF. A chat turn that can't reach it must
         # degrade gracefully — say so and keep listening — NOT crash the loop.
         try:
