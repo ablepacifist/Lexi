@@ -58,14 +58,14 @@ class FakeMedia:
 
 def test_the_spoken_answer_is_lexicons_text():
     media = FakeMedia({"success": True, "enabled": True, "text": "In Minneapolis it's 39 degrees and cloudy."})
-    assert spoken_weather(media, "what's the weather") == "In Minneapolis it's 39 degrees and cloudy."
+    assert spoken_weather(media.lexicon_json, "what's the weather") == "In Minneapolis it's 39 degrees and cloudy."
     assert media.asked == [("/api/weather/spoken", {"question": "what's the weather"})]
 
 
 def test_the_brain_answers_when_weather_is_off_or_lexicon_is_away():
-    assert spoken_weather(FakeMedia({"success": True, "enabled": False, "text": "Weather is turned off."}), "weather") is None
-    assert spoken_weather(FakeMedia(error=MediaError("unreachable")), "weather") is None
-    assert spoken_weather(FakeMedia(None), "weather") is None
+    assert spoken_weather(FakeMedia({"success": True, "enabled": False, "text": "Weather is turned off."}).lexicon_json, "weather") is None
+    assert spoken_weather(FakeMedia(error=MediaError("unreachable")).lexicon_json, "weather") is None
+    assert spoken_weather(FakeMedia(None).lexicon_json, "weather") is None
 
 
 class Brain:

@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
+from typing import Any
 
-from .media import MediaError, MediaPlayer
+from .media import MediaError
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +43,11 @@ def is_local_weather_question(text: str) -> bool:
     return all(word in _WEATHER_QUESTION_WORDS or word[0].isdigit() for word in words)
 
 
-def spoken_weather(media: MediaPlayer, question: str) -> str | None:
+def spoken_weather(lexicon_json: Callable[[str, dict | None], Any], question: str) -> str | None:
     """Lexicon's spoken answer for the player Lexi signs in as, or None when the brain should answer instead: Lexicon
     can't be reached, or the player has the weather turned off."""
     try:
-        answer = media.lexicon_json("/api/weather/spoken", {"question": question})
+        answer = lexicon_json("/api/weather/spoken", {"question": question})
     except MediaError as exc:
         logger.info("weather from Lexicon unavailable: %s", exc)
         return None
