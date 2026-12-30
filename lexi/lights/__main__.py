@@ -23,6 +23,7 @@ from ..config import load_config
 from . import build_light_router
 from .backends import TapoBackend
 from .bridge import LightsBridge
+from .direct import DirectBackend, build_direct_backend
 from .intents import match_light_intent
 from .model import Light, LightError, LightInventory
 from .router import summarize
@@ -36,12 +37,11 @@ def _inventory(cfg) -> LightInventory | None:
         return None
 
 
-def _backend(cfg, inv: LightInventory) -> TapoBackend:
+def _backend(cfg, inv: LightInventory) -> TapoBackend | DirectBackend:
     if not cfg.lights.tapo_username:
         print("note: TAPO_USERNAME / TAPO_PASSWORD are not set — trying without credentials "
               "(only works for bulbs never linked to a TP-Link account).", file=sys.stderr)
-    return TapoBackend(inv, cfg.lights.tapo_username, cfg.lights.tapo_password,
-                       host_cache=cfg.lights.host_cache or None)
+    return build_direct_backend(cfg.lights, inv)
 
 
 def _colon(mac: str) -> str:

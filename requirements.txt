@@ -19,4 +19,5 @@ uvicorn==0.52.4
 
 # ── lights (lexi/lights/) — the Pi and Bilbo; needs `lights.toml` + .env keys ────
 python-kasa==0.10.2        # direct control of Tapo bulbs over the LAN
+tinytuya==1.22.1           # direct control of Tuya bulbs (Monster) over the LAN
 paho-mqtt==2.1.0           # MQTT client (Pi -> Bilbo bridge; the bridge itself)

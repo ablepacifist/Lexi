@@ -68,6 +68,7 @@ class Light:
     names: tuple[str, ...]
     mac: str = ""   # normalized (hex only, upper-case); blank = find by ``host`` only
     host: str = ""  # optional IP hint; never required
+    tuya_id: str = ""  # set for a Tuya light (e.g. Monster): the id it is found by instead of ``mac``
 
     @property
     def display(self) -> str:
@@ -242,6 +243,7 @@ class LightInventory:
                 names=tuple(n.strip() for n in names),
                 mac=normalize_mac(str(entry.get("mac", ""))),
                 host=str(entry.get("host", "")).strip(),
+                tuya_id=str(entry.get("tuya_id", "")).strip(),
             ))
         groups = data.get("groups", {})
         if not isinstance(groups, dict):

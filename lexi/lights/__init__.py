@@ -1,4 +1,4 @@
-"""Voice control of the Tapo bulbs — on/off, brightness, color.
+"""Voice control of the Tapo and Tuya bulbs — on/off, brightness, color.
 
 Layout (pure logic first, hardware last, so nearly all of it is unit-tested):
 
@@ -6,7 +6,9 @@ Layout (pure logic first, hardware last, so nearly all of it is unit-tested):
   intents.py   the spoken-command grammar (``match_light_intent``)
   router.py    bridge-first / direct-fallback execution + the spoken summary
   backends.py  ``TapoBackend`` (python-kasa) and ``MqttBackend`` (paho)
-  bridge.py    the Bilbo service: MQTT in, Tapo out
+  tuya.py      ``TuyaBackend`` (tinytuya), for Monster and other Tuya brands
+  direct.py    picks the backend for each light's brand
+  bridge.py    the Bilbo service: MQTT in, bulbs out
   __main__.py  ``python -m lexi.lights <discover|identify|say|state|bridge>``
 """
 from __future__ import annotations
@@ -14,6 +16,7 @@ from __future__ import annotations
 import logging
 
 from .backends import MqttBackend, TapoBackend
+from .direct import build_direct_backend
 from .intents import LightIntent, match_light_intent
 from .model import Light, LightCommand, LightError, LightInventory, Targets
 from .router import LightResult, LightRouter, summarize
@@ -44,9 +47,7 @@ def build_light_router(cfg, *, use_mqtt: bool = True, warm_up: bool = False) -> 
         logger.info("no lights file at %s; light control is off", lc.file)
         return None
 
-    direct = (TapoBackend(inventory, lc.tapo_username, lc.tapo_password,
-                          host_cache=lc.host_cache or None)
-              if lc.direct_fallback else None)
+    direct = build_direct_backend(lc, inventory) if lc.direct_fallback else None
     mqtt = None
     if use_mqtt and lc.mqtt_host:
         mqtt = MqttBackend(lc.mqtt_host, lc.mqtt_port, lc.mqtt_username, lc.mqtt_password,

@@ -1,8 +1,8 @@
-"""The Bilbo bridge: MQTT commands in, Tapo calls out.
+"""The Bilbo bridge: MQTT commands in, calls to the bulbs out.
 
 Runs as a small always-on service next to Mosquitto (``python -m lexi.lights
 bridge``). It listens on ``home/lights/<id>/set``, drives the bulbs with the same
-``TapoBackend`` the Pi uses as its fallback, and answers with:
+backend the Pi uses as its fallback, and answers with:
 
   * ``home/lights/<id>/ack``   — {cid, ok, error}  (so the Pi knows it ran)
   * ``home/lights/<id>/state`` — retained current state (bulbs are the source of
@@ -39,6 +39,7 @@ from .backends import (
     ack_topic,
     state_topic,
 )
+from .direct import DirectBackend
 from .model import LightCommand, LightInventory
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,7 @@ FRAME_PAUSE_SECONDS = 5.0
 class LightsBridge:
     def __init__(
         self,
-        backend: TapoBackend,
+        backend: TapoBackend | DirectBackend,
         inventory: LightInventory,
         mqtt_host: str,
         mqtt_port: int = 1883,
@@ -60,7 +61,6 @@ class LightsBridge:
         mqtt_password: str = "",
         *,
         poll_interval: float = 60.0,
-        workers: int = 4,
         client_factory: Callable[[], Any] | None = None,
     ):
         self._backend = backend
@@ -72,8 +72,9 @@ class LightsBridge:
         self._poll = poll_interval
         self._client_factory = client_factory
         self._client: Any = None
+        # Every light that moves by itself keeps one worker busy; the rest are for commands.
         self._pool = concurrent.futures.ThreadPoolExecutor(
-            max_workers=workers, thread_name_prefix="lexi-bridge")
+            max_workers=len(inventory) + 4, thread_name_prefix="lexi-bridge")
         self._frames_lock = threading.Lock()
         self._newest_frame: dict[str, LightCommand] = {}
         self._sending_frames: set[str] = set()

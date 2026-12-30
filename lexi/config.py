@@ -155,14 +155,15 @@ class HistoryConfig:
 
 @dataclass
 class LightsConfig:
-    """Voice control of the Tapo bulbs (``lexi/lights/``).
+    """Voice control of the Tapo and Tuya bulbs (``lexi/lights/``).
 
     The bulb inventory (names, MACs, groups) lives in ``file`` (``lights.toml``,
     git-ignored). Destinations and secrets come from the layered env — never from a
     committed file: ``MQTT_HOST``/``MQTT_PORT`` locate Bilbo's broker,
     ``MQTT_USERNAME``/``MQTT_PASSWORD`` authenticate to it, and
     ``TAPO_USERNAME``/``TAPO_PASSWORD`` are the TP-Link account used locally to
-    derive the bulbs' auth key (no cloud calls). With no ``mqtt_host`` the Pi
+    derive the bulbs' auth key (no cloud calls). ``TUYA_KEY_<LIGHT ID>`` is the local
+    key of one Tuya light. With no ``mqtt_host`` the Pi
     controls the bulbs directly; with one, Bilbo's bridge is preferred and direct
     control is the fallback.
     """
@@ -174,6 +175,7 @@ class LightsConfig:
     mqtt_password: str = ""
     tapo_username: str = ""
     tapo_password: str = ""
+    tuya_keys: dict[str, str] = field(default_factory=dict)   # light id -> local key
     # Last-known IP of each bulb (by MAC), so a fresh process connects directly instead
     # of depending on a Wi-Fi broadcast whose replies can be lost. Lives under logs/
     # (git-ignored). Blank = don't persist.
@@ -442,6 +444,9 @@ def load_config(path: str | os.PathLike | None = None) -> LexiConfig:
         val = env_value(env, key)
         if val:
             setattr(cfg.lights, attr, val)
+    for key in {**env, **os.environ}:
+        if key.startswith("TUYA_KEY_") and (val := env_value(env, key)):
+            cfg.lights.tuya_keys[key.removeprefix("TUYA_KEY_").lower()] = val
     mqtt_port = env_value(env, "MQTT_PORT")
     if mqtt_port:
         try:

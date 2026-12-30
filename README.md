@@ -289,7 +289,7 @@ git commit -m "Add Lexi voice-edge submodule"
 To clone the whole stack later: `git clone --recurse-submodules …`, or
 `git submodule update --init --recursive` in an existing checkout.
 
-## Lights: voice control of the Tapo bulbs
+## Lights: voice control of the Tapo and Tuya bulbs
 
 "Turn on the lamp", "make the bedroom light blue", "set both lights to 30 percent",
 "dimmer", "make it red" — handled **locally** (`lexi/lights/`), matched *before*
@@ -305,7 +305,7 @@ Pi: wake → STT → light grammar ──► MQTT bridge (a home-automation hub)
 the bridge):**
 
 ```bash
-pip install '.[lights]'                    # python-kasa + paho-mqtt (pinned)
+pip install '.[lights]'                    # python-kasa, tinytuya + paho-mqtt (pinned)
 cp lights.example.toml lights.toml         # then edit: your names + each bulb's MAC
 ```
 Put the secrets in `.env` (git-ignored; keys are in `.env.example`): `TAPO_USERNAME`/
@@ -337,6 +337,14 @@ app and re-add it from scratch (a full re-pair) — this has reliably brought a 
 back onto the older, supported protocol even when the "Third-Party Compatibility"
 toggle (Me → Third-Party Services, in the Tapo app) did not. Don't block the
 bulbs' internet access either way: on some firmware that makes them reboot-loop.
+
+**Tuya lights (Monster and other brands):** pair the light once in Tuya's Smart Life
+app, then give it a `[[light]]` entry with its `tuya_id` and put its local key in `.env`
+as `TUYA_KEY_<ID>`. Tuya hands out the key after signing in with the app, for example
+with `python -m tinytuya wizard`. After that the light is controlled over the LAN only
+(`lexi/lights/tuya.py`). Don't remove it in the app or pair it again: that changes the
+key. The light is found by the announcements it sends every few seconds, so its IP may
+change. A model without a warm/cool setting has one white, reported as 4000 K.
 
 **The hub's broker:** Mosquitto needs a LAN listener with authentication (its
 default listener is localhost-only) — add `/etc/mosquitto/conf.d/lexi.conf`:

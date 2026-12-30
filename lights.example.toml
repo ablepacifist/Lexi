@@ -1,6 +1,7 @@
 # Lexi lights inventory — copy to `lights.toml` (git-ignored) and edit.
 # Every machine that controls or bridges the bulbs (the Pi, and Bilbo) needs the
-# same file. It holds NO secrets: the Tapo login and MQTT password live in `.env`.
+# same file. It holds NO secrets: the Tapo login, the Tuya keys and the MQTT password
+# live in `.env`.
 #
 # Get each bulb's MAC with:   python -m lexi.lights discover
 # See which physical bulb is which with:   python -m lexi.lights identify <id>
@@ -25,6 +26,14 @@ mac = "AA:BB:CC:DD:EE:01"
 id = "bedroom"
 names = ["bedroom light", "bedroom"]
 mac = "AA:BB:CC:DD:EE:02"
+
+# A light from Monster or another brand built on Tuya has a `tuya_id` instead of a `mac`:
+# its "Virtual ID" in the Smart Life app, under the light's settings > Device Information.
+# Its secret key goes in `.env` as TUYA_KEY_<ID>, here TUYA_KEY_MONSTER_1.
+# [[light]]
+# id = "monster-1"
+# names = ["monster one", "monster 1"]
+# tuya_id = "xxxxxxxxxxxxxxxxxxxxxx"
 
 # Optional named groups: "turn on upstairs". "both"/"all"/"the lights" always mean
 # every light without needing a group.
