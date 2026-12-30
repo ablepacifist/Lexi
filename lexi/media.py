@@ -212,7 +212,8 @@ class MediaPlayer:
 
     @property
     def is_playing(self) -> bool:
-        return self._proc is not None and self._proc.poll() is None
+        proc = self._proc  # other threads ask too, while a new track replaces it
+        return proc is not None and proc.poll() is None
 
     @property
     def is_paused(self) -> bool:
@@ -251,6 +252,35 @@ class MediaPlayer:
                 time.sleep(0.1)
         logger.debug("mpv IPC command %s failed: %s", command, last)
 
+    def _ask(self, *properties: str) -> list | None:
+        """The current values of these mpv properties, or None while mpv can't answer (it is only just starting)."""
+        requests = [json.dumps({"command": ["get_property", name], "request_id": number}) + "\n"
+                    for number, name in enumerate(properties, start=1)]
+        values: dict[int, object] = {}
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(1.0)
+                connection.connect(self._ipc_path)
+                connection.sendall("".join(requests).encode())
+                with connection.makefile("rb") as lines:
+                    while len(values) < len(properties):
+                        answer = json.loads(lines.readline())
+                        if answer.get("request_id"):  # news about playback arrives in between
+                            values[answer["request_id"]] = answer.get("data")
+        except (OSError, ValueError):
+            return None
+        return [values[number] for number in sorted(values)]
+
+    def now_playing(self) -> tuple[int, float] | None:
+        """The media id that can be heard right now and how many seconds into it we are, or None."""
+        if not self.is_playing or self._paused:
+            return None
+        path, seconds, paused = self._ask("path", "time-pos", "pause") or (None, None, None)
+        media_id = str(path or "").rsplit("/", 1)[-1]
+        if paused or seconds is None or not media_id.isdigit():
+            return None
+        return int(media_id), max(0.0, float(seconds))
+
     def pause(self) -> None:
         if self.is_playing and not self._paused:
             self._ipc(["set_property", "pause", True])
@@ -284,6 +314,14 @@ class MediaPlayer:
         """A signed-in GET on Lexicon for other features that use the same player (the weather). Raises MediaError
         when Lexicon can't be reached or refuses."""
         return self._authed_json(path, params)
+
+    def lexicon_send(self, method: str, path: str, body: dict | None = None) -> None:
+        """A signed-in change on Lexicon for other features. Raises MediaError when Lexicon can't be reached or refuses."""
+        try:
+            resp = self._request(method, path, json=body, timeout=10.0)
+            resp.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise MediaError(f"Lexicon request failed ({path}): {exc}") from exc
 
     def fuzzy_find(self, query: str) -> dict | None:
         """Fallback when exact search misses (STT mis-hears a title): pick the

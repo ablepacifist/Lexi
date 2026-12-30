@@ -346,6 +346,12 @@ with `python -m tinytuya wizard`. After that the light is controlled over the LA
 key. The light is found by the announcements it sends every few seconds, so its IP may
 change. A model without a warm/cool setting has one white, reported as 4000 K.
 
+**Lights that follow the music:** "sync the lights to the music" and "stop syncing the
+lights" (`lexi/light_sync.py`), or choose "Lexi Pi" on Lexicon's Lights page or in the
+app. While mpv plays, Lexi tells Lexicon which track it is and how far along; Lexicon
+works out the colors and sends them to all lights. It needs Lexi's Lexicon account to be
+one that may manage the lights.
+
 **The hub's broker:** Mosquitto needs a LAN listener with authentication (its
 default listener is localhost-only) — add `/etc/mosquitto/conf.d/lexi.conf`:
 

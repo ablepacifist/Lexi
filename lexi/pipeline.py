@@ -20,6 +20,7 @@ from .engines.wake_check import WakeCheck
 from .history import ConversationLog
 from .identity import IdentityResolver
 from .intents import match_media_intent, match_recording_intent
+from .light_sync import LightSync, match_light_sync_intent
 from .lights import LightIntent, LightRouter, match_light_intent, summarize
 from .media import MediaError, MediaPlayer
 from .obrenna_client import BrainAuthError, BrainUnreachable, ObrennaClient
@@ -45,6 +46,7 @@ class VoicePipeline:
         media: MediaPlayer | None = None,
         history: ConversationLog | None = None,
         lights: LightRouter | None = None,
+        light_sync: LightSync | None = None,
         recorder: Recorder | None = None,
         timers: TimerStore | None = None,
         ringer: TimerRinger | None = None,
@@ -56,6 +58,7 @@ class VoicePipeline:
         self._media = media
         self._history = history
         self._lights = lights
+        self._light_sync = light_sync
         self._recorder = recorder
         self.session = session or VoiceSession(account_id=identity.account_id())
         self._timers = TimerHandler(timers) if timers is not None else None
@@ -192,6 +195,15 @@ class VoicePipeline:
                 except Exception as exc:  # noqa: BLE001 - a TTS hiccup must not undo the change
                     logger.warning("timer confirmation TTS skipped: %s", exc)
             self._log(transcript, "timer", {"action": timer_intent.action, "result": reply})
+            self._maybe_resume_music(resume_after)
+            self.session.set_state(State.IDLE)
+            return reply
+        # Before the other light commands: "turn off the light sync" must not turn the lights off.
+        sync_wanted = match_light_sync_intent(transcript) if self._light_sync is not None else None
+        if sync_wanted is not None:
+            confirm = speak and (self._cfg.engines.audio_shared or not resume_after)
+            reply = self._handle_light_sync_intent(sync_wanted, speak=confirm)
+            self._log(transcript, "light sync", {"on": sync_wanted, "result": reply})
             self._maybe_resume_music(resume_after)
             self.session.set_state(State.IDLE)
             return reply
@@ -337,6 +349,22 @@ class VoicePipeline:
             return "Okay, recording again."
         recorder.end()
         return "Okay, the recording is done. I'll write the summary when the brain is available."
+
+    def _handle_light_sync_intent(self, on: bool, *, speak: bool) -> str:
+        assert self._light_sync is not None
+        self.session.set_state(State.THINKING)
+        try:
+            self._light_sync.turn(on)
+            reply = "Okay, the lights follow my music." if on else "Okay, the lights stopped following the music."
+        except MediaError as exc:
+            logger.warning("light sync %s failed: %s", "on" if on else "off", exc)
+            reply = "Sorry, I couldn't change the light sync."
+        if speak:
+            try:
+                self.speak_sentence(reply)
+            except Exception as exc:  # noqa: BLE001 - a TTS hiccup must not undo the change
+                logger.debug("light sync confirmation TTS skipped: %s", exc)
+        return reply
 
     def _handle_light_intent(self, intent: LightIntent, *, speak: bool) -> tuple[str, dict]:
         """Run a light command and say the outcome. Returns (reply, log detail).

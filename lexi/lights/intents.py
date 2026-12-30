@@ -28,8 +28,8 @@ from .model import (
 _LEAD = frozenset({"hey", "jarvis", "lexi", "okay", "ok", "please", "can", "could",
                    "would", "will", "you", "just", "yeah", "yes"})
 # A question is never a command ("is the lamp on?" must not turn it on).
-_QUESTION_START = frozenset({"is", "are", "was", "were", "does", "do", "did", "what",
-                             "which", "how", "why", "when", "where", "who", "whether"})
+QUESTION_START = frozenset({"is", "are", "was", "were", "does", "do", "did", "what",
+                            "which", "how", "why", "when", "where", "who", "whether"})
 _POWER_VERBS = frozenset({"turn", "switch", "put", "flip", "power"})
 _TRAIL_FILLER = frozenset({"please", "now", "thanks", "thank", "you", "too", "for", "me"})
 _PRONOUNS = frozenset({"it", "them"})
@@ -256,7 +256,7 @@ def _parse(tokens: list[str], masked: set[int], step: int) -> tuple[LightCommand
     return cmd, strong, weak_only
 
 
-def _strip_lead(tokens: list[str]) -> list[str]:
+def strip_lead(tokens: list[str]) -> list[str]:
     i = 0
     while i < len(tokens) - 1 and tokens[i] in _LEAD:
         i += 1
@@ -280,8 +280,8 @@ def match_light_intent(
     """
     if inventory is None or len(inventory) == 0:
         return None
-    tokens = _strip_lead(tokenize(text))
-    if not tokens or tokens[0] in _QUESTION_START:
+    tokens = strip_lead(tokenize(text))
+    if not tokens or tokens[0] in QUESTION_START:
         return None
 
     named, consumed = inventory.match(tokens)

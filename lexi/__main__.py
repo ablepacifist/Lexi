@@ -51,6 +51,7 @@ def _build(
 
     engines = None
     lights = None
+    light_sync = None
     recorder = None
     timers = None
     if need_engines if need_engines is not None else speak:
@@ -62,13 +63,18 @@ def _build(
         from .lights import build_light_router
         lights = build_light_router(cfg, warm_up=True)  # find the bulbs now, not on the first command
         if listens_to_mic:
+            if media.enabled:
+                from .light_sync import LightSync
+                light_sync = LightSync(media)
+                light_sync.start()
             from .recording import build_recorder
             recorder = build_recorder(cfg, engines.vad)
             if cfg.engines.wake_enabled:  # timers ring from the wake word loop
                 from .timers import TimerStore
                 timers = TimerStore(cfg.timers.file)
     return VoicePipeline(cfg, client, identity, engines=engines, media=media,
-                         history=history, lights=lights, recorder=recorder, timers=timers), cfg
+                         history=history, lights=lights, light_sync=light_sync, recorder=recorder,
+                         timers=timers), cfg
 
 
 def _one(pipeline: VoicePipeline, text: str, speak: bool) -> None:
