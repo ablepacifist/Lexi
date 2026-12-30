@@ -13,6 +13,10 @@ bridge``). It listens on ``home/lights/<id>/set``, drives the bulbs with the sam
                                  Will so an unclean death still flips it to "offline"
                                  — that is how the Pi knows to skip the bridge.
 
+A ``set`` message with ``"frame": true`` is one small step of lights that move by
+themselves (Lexicon's scenes, music and game lights). Those arrive several times a second,
+so only the newest one per bulb is kept, and they get no ack or state.
+
 Anything with write access to the ``set`` topics can control the lights; the broker's
 ACL is the security boundary. Payloads are untrusted, so they are validated and
 clamped (``LightCommand.from_payload``) before they reach a bulb.
@@ -40,6 +44,11 @@ from .model import LightCommand, LightInventory
 logger = logging.getLogger(__name__)
 
 
+# A bulb that just failed gets no frames for this long, so looking for it on the
+# network doesn't keep the workers from the bulbs that do answer.
+FRAME_PAUSE_SECONDS = 5.0
+
+
 class LightsBridge:
     def __init__(
         self,
@@ -65,6 +74,10 @@ class LightsBridge:
         self._client: Any = None
         self._pool = concurrent.futures.ThreadPoolExecutor(
             max_workers=workers, thread_name_prefix="lexi-bridge")
+        self._frames_lock = threading.Lock()
+        self._newest_frame: dict[str, LightCommand] = {}
+        self._sending_frames: set[str] = set()
+        self._frames_paused_until: dict[str, float] = {}
         self._stop = threading.Event()
         self._poller: threading.Thread | None = None
 
@@ -88,6 +101,42 @@ class LightsBridge:
             return {"cid": cid, "ok": False, "error": f"bad command: {exc}"}
         error = self._backend.execute([light_id], cmd).get(light_id)
         return {"cid": cid, "ok": error is None, "error": error}
+
+    @staticmethod
+    def frame_in(raw: bytes | str) -> LightCommand | None:
+        """The step in this message, or ``None`` when it is an ordinary command."""
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict) and data.pop("frame", None) is True:
+                return LightCommand.from_payload(data)
+        except (ValueError, TypeError):
+            pass  # handle_set answers malformed messages
+        return None
+
+    def _queue_frame(self, light_id: str, frame: LightCommand) -> None:
+        with self._frames_lock:
+            if (self._inv.get(light_id) is None
+                    or time.monotonic() < self._frames_paused_until.get(light_id, 0.0)):
+                return
+            self._newest_frame[light_id] = frame
+            if light_id in self._sending_frames:
+                return
+            self._sending_frames.add(light_id)
+        self._pool.submit(self._send_frames, light_id)
+
+    def _send_frames(self, light_id: str) -> None:
+        while True:
+            with self._frames_lock:
+                frame = self._newest_frame.pop(light_id, None)
+                if frame is None:
+                    self._sending_frames.discard(light_id)
+                    return
+            error = self._backend.show_frame(light_id, frame)
+            if error is not None:
+                logger.info("light %s missed a step: %s", light_id, error)
+                with self._frames_lock:
+                    self._newest_frame.pop(light_id, None)
+                    self._frames_paused_until[light_id] = time.monotonic() + FRAME_PAUSE_SECONDS
 
     def state_message(self, light_id: str) -> dict:
         st = dict(self._backend.state([light_id]).get(light_id, {"reachable": False}))
@@ -146,7 +195,13 @@ class LightsBridge:
     def _on_message(self, client, userdata, message) -> None:
         parts = message.topic.split("/")
         if len(parts) == 4 and parts[3] == "set":
+            frame = self.frame_in(message.payload)
             try:
+                if frame is not None:
+                    self._queue_frame(parts[2], frame)
+                    return
+                with self._frames_lock:  # a real command must not be overtaken by an older step
+                    self._newest_frame.pop(parts[2], None)
                 self._pool.submit(self._process, parts[2], message.payload)
             except RuntimeError:  # pool already shut down
                 pass

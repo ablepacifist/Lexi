@@ -12,11 +12,19 @@ class FakeTapo:
     def __init__(self, results=None):
         self.results = results or {}
         self.calls = []
+        self.frames = []
+        self.on_frame = None
         self.closed = False
 
     def execute(self, ids, cmd):
         self.calls.append((list(ids), cmd))
         return {i: self.results.get(i) for i in ids}
+
+    def show_frame(self, light_id, cmd):
+        self.frames.append((light_id, cmd.to_payload()))
+        if self.on_frame:
+            self.on_frame()
+        return self.results.get(light_id)
 
     def state(self, ids):
         return {i: {"reachable": True, "on": True, "brightness": 80} for i in ids}
@@ -226,3 +234,54 @@ def test_stop_announces_offline_and_releases_everything(bridge):
     b.stop()
     assert (backends.STATUS_TOPIC, "offline", 1, True) in client.published
     assert client.stopped and client.disconnected and tapo.closed
+
+
+# ── lights that move by themselves ───────────────────────────────────────────
+
+def frame(**look):
+    return Msg("home/lights/lamp/set", json.dumps({"frame": True, **look}))
+
+
+def test_a_frame_goes_straight_to_the_bulb_without_an_answer(bridge):
+    b, tapo, client = bridge
+    b._on_message(client, None, frame(hue=240, saturation=100, brightness=40))
+    assert tapo.frames == [("lamp", {"hue": 240, "saturation": 100, "brightness": 40})]
+    assert tapo.calls == [] and client.published == []
+
+
+def test_only_the_newest_waiting_frame_is_sent(bridge):
+    b, tapo, client = bridge
+
+    def more_arrive_meanwhile():
+        tapo.on_frame = None
+        for brightness in (20, 30, 40):
+            b._on_message(client, None, frame(brightness=brightness))
+    tapo.on_frame = more_arrive_meanwhile
+    b._on_message(client, None, frame(brightness=10))
+    assert [look["brightness"] for _, look in tapo.frames] == [10, 40]
+
+
+def test_a_command_drops_the_frame_that_was_still_waiting(bridge):
+    b, tapo, client = bridge
+
+    def frame_then_command():
+        tapo.on_frame = None
+        b._on_message(client, None, frame(brightness=20))
+        b._on_message(client, None, Msg("home/lights/lamp/set", json.dumps({"cid": "z", "power": False})))
+    tapo.on_frame = frame_then_command
+    b._on_message(client, None, frame(brightness=10))
+    assert len(tapo.frames) == 1 and tapo.calls[0][1].power is False
+
+
+def test_a_bulb_that_fails_gets_a_break_from_frames(bridge):
+    b, tapo, client = bridge
+    tapo.results = {"lamp": "unreachable"}
+    b._on_message(client, None, frame(brightness=10))
+    b._on_message(client, None, frame(brightness=20))
+    assert len(tapo.frames) == 1
+
+
+def test_a_malformed_frame_is_refused_like_any_command(bridge):
+    b, tapo, client = bridge
+    b._on_message(client, None, frame(brightness="very"))
+    assert tapo.frames == [] and tapo.calls == []

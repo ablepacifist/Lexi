@@ -94,6 +94,16 @@ class TapoBackend:
             reason = self._describe(exc)
             return {i: reason for i in ids}
 
+    def show_frame(self, light_id: str, cmd: LightCommand) -> str | None:
+        """One small step of lights that move by themselves: a single message to the
+        bulb, without first asking how it is, so it takes a third of the time. A lost
+        one is not sent again, because the next one replaces it."""
+        try:
+            self._call(self._show_frame_async(light_id, cmd))
+            return None
+        except Exception as exc:  # noqa: BLE001
+            return self._describe(exc)
+
     def state(self, light_ids: list[str]) -> dict[str, dict]:
         ids = list(light_ids)
         try:
@@ -475,6 +485,23 @@ class TapoBackend:
                     logger.info("light %s failed (%s: %s); retrying once",
                                 light_id, type(exc).__name__, exc)
             return self._describe(last) if last is not None else "unreachable"
+
+    async def _show_frame_async(self, light_id: str, cmd: LightCommand) -> None:
+        light = self._inv.get(light_id)
+        if light is None:
+            raise LightError("unknown light")
+        look: dict[str, Any] = {"device_on": True}
+        if cmd.brightness is not None:
+            look["brightness"] = cmd.brightness
+        if cmd.hue is not None:  # a color temperature of 0 means "show the color"
+            look.update(hue=cmd.hue, saturation=cmd.saturation, color_temp=0)
+        async with self._lock(light_id):
+            dev = await self._device(light)
+            try:
+                await dev.protocol.query({"set_device_info": look})
+            except Exception:
+                await self._forget(light_id)
+                raise
 
     @staticmethod
     async def _apply(dev: Any, cmd: LightCommand) -> None:

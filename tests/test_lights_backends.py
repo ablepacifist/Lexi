@@ -53,10 +53,16 @@ class FakeDevice:
         self.disconnected = False
         self.update_error = update_error
         self.modules = {"Light": FakeLightModule(self, **caps)}
+        self.queries = []
+        self.protocol = types.SimpleNamespace(query=self._query)
 
     def _check_open(self):
         if self.disconnected:
             raise RuntimeError("session is closed")
+
+    async def _query(self, request):
+        self._check_open()
+        self.queries.append(request)
 
     async def update(self):
         self._check_open()
@@ -792,3 +798,29 @@ def test_close_stops_the_client(mqtt):
     b, client = mqtt
     b.close()
     assert client.closed and not b.bridge_online
+
+
+# ── lights that move by themselves ───────────────────────────────────────────
+
+def test_a_frame_is_one_message_that_also_turns_the_bulb_on(make, world):
+    b = make()
+    assert b.show_frame("lamp", LightCommand(hue=200, saturation=90, brightness=30)) is None
+    updates = world["192.168.1.50"].updates
+    assert b.show_frame("lamp", LightCommand(brightness=60)) is None
+    bulb = world["192.168.1.50"]
+    assert bulb.queries == [
+        {"set_device_info": {"device_on": True, "brightness": 30, "hue": 200,
+                             "saturation": 90, "color_temp": 0}},
+        {"set_device_info": {"device_on": True, "brightness": 60}},
+    ]
+    assert bulb.updates == updates and bulb.calls == []
+
+
+def test_a_failed_frame_is_reported_and_the_next_one_reconnects(make, world):
+    b = make()
+    b.show_frame("lamp", LightCommand(brightness=30))
+    world["192.168.1.50"].disconnected = True
+    assert b.show_frame("lamp", LightCommand(brightness=40)) == "unreachable"
+    world["192.168.1.50"].disconnected = False
+    assert b.show_frame("lamp", LightCommand(brightness=50)) is None
+    assert b.show_frame("garage", LightCommand(brightness=50)) == "unknown light"
