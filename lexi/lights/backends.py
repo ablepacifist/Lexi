@@ -1,8 +1,8 @@
 """The two ways to reach a bulb.
 
 ``TapoBackend`` talks to Tapo bulbs directly over the LAN with python-kasa. It runs
-in two places: on the Pi (the fallback) and inside the Bilbo bridge — one wrapper,
-so both behave identically. ``MqttBackend`` is the Pi's client for the bridge.
+in two places: in the voice program (the fallback) and inside the lights bridge — one wrapper,
+so both behave identically. ``MqttBackend`` is the voice program's client for the bridge.
 
 python-kasa and paho-mqtt are imported lazily, so importing Lexi (and running its
 test suite) needs neither.
@@ -640,7 +640,7 @@ class TapoBackend:
         self._hosts.clear()
 
 
-# ── MQTT client (the Pi's side of the Bilbo bridge) ──────────────────────────
+# ── MQTT client (the voice program's side of the lights bridge) ──────────────
 
 class _Waiter:
     def __init__(self) -> None:
@@ -653,7 +653,7 @@ class MqttBackend:
 
     A persistent background connection (paho ``loop_start`` + auto-reconnect)
     tracks the bridge's retained ``status`` topic, so ``bridge_online`` is an
-    instant, in-memory answer — a powered-off Bilbo costs no per-command wait.
+    instant, in-memory answer — a bridge that is down costs no per-command wait.
     """
 
     def __init__(

@@ -1,4 +1,4 @@
-"""The Bilbo bridge: MQTT commands in, calls to the bulbs out.
+"""The lights bridge: MQTT commands in, calls to the bulbs out.
 
 Runs as a small always-on service next to Mosquitto (``python -m lexi.lights
 bridge``). It listens on ``home/lights/<id>/set``, drives the bulbs with the same
@@ -7,7 +7,7 @@ backend the Pi uses as its fallback, and answers with:
   * ``home/lights/<id>/ack``   — {cid, ok, error}  (so the Pi knows it ran)
   * ``home/lights/<id>/state`` — retained current state (bulbs are the source of
                                  truth, re-read after each command and periodically,
-                                 so a Bilbo that was off while the Pi drove the bulbs
+                                 so a bridge that was down while Lexi drove the bulbs
                                  directly is never stale when it comes back)
   * ``home/lights/bridge/status`` — retained "online"/"offline", with an MQTT Last
                                  Will so an unclean death still flips it to "offline"

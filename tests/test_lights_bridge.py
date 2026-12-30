@@ -1,4 +1,4 @@
-"""The Bilbo bridge: command handling, status/Last Will, state publishing."""
+"""The lights bridge: command handling, status/Last Will, state publishing."""
 import json
 
 import pytest

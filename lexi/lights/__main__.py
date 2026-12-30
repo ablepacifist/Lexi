@@ -4,7 +4,7 @@
     python -m lexi.lights identify lamp       blink one bulb so you can see which one it is
     python -m lexi.lights say "turn the lamp blue"   the voice grammar, without the voice
     python -m lexi.lights state [lamp]        what the bulbs report right now
-    python -m lexi.lights bridge              run the MQTT bridge (this is the Bilbo service)
+    python -m lexi.lights bridge              run the MQTT bridge (its own service)
 
 ``say`` runs the exact path a spoken command takes (grammar → router → bridge or
 direct), so it is the quickest way to test the lights without a microphone. Add

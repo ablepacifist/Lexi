@@ -702,7 +702,7 @@ class FakeClient:
 @pytest.fixture
 def mqtt():
     client = FakeClient()
-    b = MqttBackend("bilbo", 1883, "lexi", "secret", ack_timeout=0.2, client_factory=lambda: client)
+    b = MqttBackend("light-hub", 1883, "lexi", "secret", ack_timeout=0.2, client_factory=lambda: client)
     client.backend = b
     b.start()
     return b, client
@@ -715,7 +715,7 @@ def online(b, client):
 
 def test_start_connects_with_credentials_in_the_background(mqtt):
     b, client = mqtt
-    assert client.addr == ("bilbo", 1883) and client.creds == ("lexi", "secret")
+    assert client.addr == ("light-hub", 1883) and client.creds == ("lexi", "secret")
     assert client.loop_started
     assert not b.bridge_online   # nothing heard yet
 

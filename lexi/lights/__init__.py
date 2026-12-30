@@ -8,7 +8,7 @@ Layout (pure logic first, hardware last, so nearly all of it is unit-tested):
   backends.py  ``TapoBackend`` (python-kasa) and ``MqttBackend`` (paho)
   tuya.py      ``TuyaBackend`` (tinytuya), for Monster and other Tuya brands
   direct.py    picks the backend for each light's brand
-  bridge.py    the Bilbo service: MQTT in, bulbs out
+  bridge.py    the lights bridge service: MQTT in, bulbs out
   __main__.py  ``python -m lexi.lights <discover|identify|say|state|bridge>``
 """
 from __future__ import annotations

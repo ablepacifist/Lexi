@@ -1,5 +1,5 @@
 # Lexi lights inventory — copy to `lights.toml` (git-ignored) and edit.
-# Every machine that controls or bridges the bulbs (the Pi, and Bilbo) needs the
+# Every machine that controls or bridges the bulbs needs the
 # same file. It holds NO secrets: the Tapo login, the Tuya keys and the MQTT password
 # live in `.env`.
 #

@@ -159,12 +159,12 @@ class LightsConfig:
 
     The bulb inventory (names, MACs, groups) lives in ``file`` (``lights.toml``,
     git-ignored). Destinations and secrets come from the layered env — never from a
-    committed file: ``MQTT_HOST``/``MQTT_PORT`` locate Bilbo's broker,
+    committed file: ``MQTT_HOST``/``MQTT_PORT`` locate the light hub's broker,
     ``MQTT_USERNAME``/``MQTT_PASSWORD`` authenticate to it, and
     ``TAPO_USERNAME``/``TAPO_PASSWORD`` are the TP-Link account used locally to
     derive the bulbs' auth key (no cloud calls). ``TUYA_KEY_<LIGHT ID>`` is the local
     key of one Tuya light. With no ``mqtt_host`` the Pi
-    controls the bulbs directly; with one, Bilbo's bridge is preferred and direct
+    controls the bulbs directly; with one, the lights bridge is preferred and direct
     control is the fallback.
     """
     enabled: bool = True

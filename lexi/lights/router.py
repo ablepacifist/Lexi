@@ -1,10 +1,10 @@
-"""Run a light command: through Bilbo's MQTT bridge when it is up, otherwise —
+"""Run a light command: through the MQTT lights bridge when it is up, otherwise —
 or if the bridge fails to answer — directly from this device.
 
-Bilbo is sometimes powered off, and the lights must still work then, so "direct"
+The hub or the bridge can be down, and the lights must still work then, so "direct"
 is a genuine fallback rather than a debug mode. The MQTT client keeps a
 background connection and learns the bridge's status from a retained message, so
-a dead Bilbo costs nothing per command: ``bridge_online`` is simply false and we
+a dead bridge costs nothing per command: ``bridge_online`` is simply false and we
 go straight to the direct path.
 """
 from __future__ import annotations

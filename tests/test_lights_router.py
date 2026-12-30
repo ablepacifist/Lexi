@@ -46,7 +46,7 @@ def test_bridge_offline_goes_straight_to_direct(inv):
     bridge, direct = FakeBackend(online=False), FakeBackend()
     res = router(inv, bridge, direct).execute(["lamp"], ON)
     assert res.via == {"lamp": "direct"}
-    assert bridge.calls == []  # a dead Bilbo costs nothing: it isn't even asked
+    assert bridge.calls == []  # a dead bridge costs nothing: it isn't even asked
 
 
 def test_no_bridge_configured_uses_direct(inv):
